@@ -47,6 +47,7 @@ struct ReleaseDetailView: View {
                     if let error = model.errorMessage {
                         StatusMessageView(title: "Не удалось обновить данные релиза", message: error,
                                           systemImage: "wifi.exclamationmark", retry: { await model.load() })
+                            .zIndex(1)
                     }
                     content(for: release, model: model)
                         .releaseAccessGate(release: release)
@@ -183,11 +184,12 @@ struct ReleaseDetailView: View {
             ReleaseDetailHeader(release: release, onTitles: { isShowingTitles = true }, onPoster: {
                 guard let viewer, viewer == env.session.viewerKey, let url = release.posterURL else { return }
                 screenshotGallery = ReleaseScreenshotPresentation(urls: [url], initialIndex: 0, viewer: viewer, title: "Постер")
-            })
+            // Under a failed refresh the backdrop must not reach up over the message.
+            }, extendsBackdrop: model.errorMessage == nil)
             statsRow(release)
             playBlock(release)
             actionTiles(release, model: model)
-            if release.isAnnouncement || release.isDeleted == true { noteBlock(release) }
+            noteBlock(release)
 
             if let description = release.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
                 ReleaseExpandableText(text: description, lineLimit: 3, isExpanded: $isDescriptionExpanded,
@@ -395,11 +397,10 @@ struct ReleaseDetailView: View {
 
     @ViewBuilder
     private func playBlock(_ release: Release) -> some View {
-        // Beta 3 puts the licensing note in the panel under the play button.
-        let note = release.isDeleted == true ? nil : Self.plainNote(release)
-        // Without a note the panel shows the newest episode: «Новая  8 серия · AnimeVost (Kodik)».
-        let update = (release.isDeleted == true || note != nil) ? nil : Self.episodeUpdate(release)
-        let caption: String? = (release.isDeleted == true || update != nil) ? nil : (note ?? release.continueWatchingText)
+        // The panel under the play button names the newest episode. The server's note
+        // (a break, an announcement) has its own card below the action tiles.
+        let update = release.isDeleted == true ? nil : Self.episodeUpdate(release)
+        let caption: String? = (release.isDeleted == true || update != nil) ? nil : release.continueWatchingText
         return VStack(spacing: 0) {
             VStack(spacing: 0) {
                 if release.isDeleted == true {
@@ -480,17 +481,6 @@ struct ReleaseDetailView: View {
         return (text, isNew)
     }
 
-    /// The release note without its HTML, or nil when there is none.
-    private static func plainNote(_ release: Release) -> String? {
-        let text = release.note?
-            .replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let text, !text.isEmpty else { return nil }
-        return text
-    }
-
     /// The server-supplied note («Премьера в апреле…»), in its own panel. It comes
     /// with per-theme colors; the plain surface is the fallback when they are absent.
     @ViewBuilder
@@ -538,14 +528,15 @@ struct ReleaseDetailView: View {
             Button { UIPasteboard.general.url = release.shareURL } label: { Label("Скопировать ссылку", systemImage: "link") }
             Button { returnToHome?.callAsFunction() } label: { Label("На главный экран", systemImage: "house") }
                 .disabled(returnToHome == nil)
-            Button {
+            Button(role: .destructive) {
                 guard viewer == env.session.viewerKey else { return }
                 guard let account = viewer?.account else { env.session.isPresentingAuth = true; return }
                 report = ProfileReportPresentation(kind: .release, entityID: release.id, title: release.displayTitle, account: account)
-            } label: { Label("Пожаловаться", systemImage: "flag") }
+            } label: { Label("Пожаловаться", systemImage: "info.circle") }
         } label: {
             barButtonLabel("ellipsis").rotationEffect(.degrees(90))
         }
+        .menuOrder(.fixed)
         .foregroundStyle(.primary)
         .accessibilityLabel("Действия с релизом")
         .disabled(viewer != env.session.viewerKey)
@@ -747,6 +738,9 @@ struct ReleaseDetailView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5))
+            // Clipping hides the overflow of the filled picture but does not stop it from
+            // taking taps; the hit area is the frame itself.
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     // MARK: - Rating
@@ -769,7 +763,6 @@ struct ReleaseDetailView: View {
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
 
             StarRatingRow(
-                avatarURL: env.session.profile?.avatarURL,
                 current: release.validatedYourVote ?? 0,
                 onVote: { score in
                     guard let vote = ReleaseVote(rawValue: score) else { return }
@@ -934,6 +927,7 @@ struct ReleaseDetailView: View {
                                     }
                                 }
                                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                 .containerRelativeFrame(.horizontal) { width, _ in width * 0.63 }
                         }
                         .buttonStyle(.plain)
@@ -1027,10 +1021,11 @@ struct ReleaseDetailView: View {
                     }
                     Spacer()
                     ForEach((release.badgesPreview ?? []).prefix(3)) { badge in
-                        CachedAsyncImage(url: AnixartURL.image(badge.imageSmallUrl ?? badge.badgeUrl), maxPixelSize: 120) { image in
+                        // The size of an emoji in the line, with nothing around it.
+                        CachedAsyncImage(url: AnixartURL.image(badge.imageSmallUrl ?? badge.badgeUrl), maxPixelSize: 72) { image in
                             image.resizable().scaledToFit()
                         } placeholder: { Color.clear }
-                        .frame(width: 40, height: 40)
+                        .frame(width: 22, height: 22)
                     }
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
                 }
@@ -1063,7 +1058,9 @@ struct ReleaseDetailView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.primary.opacity(0.08),
+                            in: UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 6,
+                                                       bottomTrailingRadius: 6, topTrailingRadius: 28, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1074,11 +1071,12 @@ struct ReleaseDetailView: View {
                 HStack {
                     Text("Добавить в свою коллекцию").font(.ax(.title3, .semibold))
                     Spacer()
-                    Image(systemName: "plus").font(.system(size: 22, weight: .regular))
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 18)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.vertical, 22)
+                .background(Color.primary.opacity(0.08),
+                            in: UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 28,
+                                                       bottomTrailingRadius: 28, topTrailingRadius: 6, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1119,10 +1117,12 @@ struct ReleaseDetailView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 10) {
                                 ReleasePoster(url: item.posterURL, width: 118, cornerRadius: 22, aspectRatio: 2.0 / 3.0)
+                                // Two lines are always reserved, so the score and type of
+                                // neighbouring cards sit at one height.
                                 Text(item.displayTitle)
                                     .font(.ax(.subheadline, .semibold))
                                     .foregroundStyle(.primary)
-                                    .lineLimit(2)
+                                    .lineLimit(2, reservesSpace: true)
                                     .multilineTextAlignment(.leading)
                                     .frame(width: 118, alignment: .leading)
                                 // «★ 4,9 · Сериал», as under the cards on Android.
@@ -1286,18 +1286,17 @@ struct VoteHistogram: View {
     }
 }
 
-/// The viewer's avatar next to five tappable stars.
+/// «Ваша оценка» and five tappable stars.
 @MainActor
 struct StarRatingRow: View {
-    let avatarURL: URL?
     let current: Int
     let onVote: (Int) -> Void
     let onRemove: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            Avatar(url: avatarURL, size: 42)
-            Spacer(minLength: 12)
+            Text("Ваша оценка").font(.ax(.body, .semibold)).lineLimit(1).fixedSize()
+            Spacer(minLength: 16)
             ForEach(1...5, id: \.self) { score in
                 Button {
                     if score == current { onRemove() } else { onVote(score) }
@@ -1305,9 +1304,11 @@ struct StarRatingRow: View {
                     Image(systemName: score <= current ? "star.fill" : "star")
                         .font(.ax(fixed: 26))
                         .foregroundStyle(score <= current ? Theme.accent : .secondary)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Оценить на \(score)")
             }
         }
     }

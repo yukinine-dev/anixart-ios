@@ -66,8 +66,11 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
     }
 
     /// Queues episodes of one release. Episodes already queued or finished are skipped.
-    func enqueue(release: Release, episodes: [Episode]) {
+    /// Returns how many were added.
+    @discardableResult
+    func enqueue(release: Release, episodes: [Episode]) -> Int {
         lastError = nil
+        var added = 0
         for episode in episodes {
             guard let number = episode.position, number > 0 else { continue }
             let id = Self.id(release.id, number)
@@ -78,9 +81,11 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
                 episodeNumber: number, episodeName: episode.displayName, state: .queued, progress: 0
             ))
             pendingEpisodes[id] = episode
+            added += 1
         }
         save()
         startQueued()
+        return added
     }
 
     func cancel(_ record: EpisodeDownloadRecord) {

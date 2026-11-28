@@ -10,6 +10,7 @@ struct BookmarksView: View {
     @AppStorage(DeviceAppearancePreferenceKey.defaultBookmarks) private var defaultTab = BookmarkTab.favorites.storageKey
     @State private var sort: BookmarkSort = .addedDescending
     @State private var isShowingSettings = false
+    @State private var headerHidden = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     @Namespace private var tabIndicator
@@ -63,7 +64,10 @@ struct BookmarksView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                BrowsingHeader(onSettings: { isShowingSettings = true })
+                if !headerHidden {
+                    BrowsingHeader(onSettings: { isShowingSettings = true })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 Group {
                     if env.session.isSignedIn {
                         signedInContent
@@ -74,6 +78,7 @@ struct BookmarksView: View {
                     }
                 }
             }
+            .collapsesHeader($headerHidden)
             .navigationTitle("Закладки")
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $isShowingSettings) { SettingsView() }

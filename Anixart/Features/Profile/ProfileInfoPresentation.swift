@@ -78,6 +78,7 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
                 }
                 .frame(width: width)
                 .frame(maxHeight: 360)
+                .presentationBackground(Theme.popupBackground)
                 .presentationCompactAdaptation(.sheet)
                 .presentationDetents(ProfileInfoPresentationPolicy.sheetDetents(
                     vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
@@ -87,10 +88,12 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
                     ScrollView {
                         info()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(24)
+                            .padding(20)
                             .frame(maxWidth: 600)
                             .frame(maxWidth: .infinity)
                     }
+                    .background(Theme.popupBackground)
+                    .toolbarBackground(Theme.popupBackground, for: .navigationBar)
                     .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -102,6 +105,7 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
                 .presentationDetents(ProfileInfoPresentationPolicy.sheetDetents(
                     vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
                 .presentationDragIndicator(.visible)
+                .presentationBackground(Theme.popupBackground)
             }
     }
 

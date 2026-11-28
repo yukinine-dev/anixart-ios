@@ -74,7 +74,8 @@ struct ReleaseVideoOverviewContent: View {
             }
             Section("Последние видео") {
                 ForEach(model.videos) { video in
-                    ReleaseVideoListEntry(video: video, onPlay: { onPlay(video) }, onInfo: { onInfo(video) })
+                    ReleaseVideoListEntry(video: video, releaseTitle: release.displayTitle,
+                                          onPlay: { onPlay(video) }, onInfo: { onInfo(video) })
                         .onAppear {
                             if video.id == model.videos.last?.id { Task { await model.loadNextPage() } }
                         }
@@ -107,27 +108,36 @@ struct ReleaseVideoOverviewContent: View {
 @MainActor
 struct ReleaseVideoListEntry: View {
     let video: ReleaseVideo
+    /// The list belongs to one release, and the server spells the nested release out
+    /// only once per answer, so its title is handed in.
+    let releaseTitle: String
     let onPlay: () -> Void
     let onInfo: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 12) {
+            // Only the preview frame plays; the text and the space around it do nothing.
             Button(action: onPlay) {
-                HStack(spacing: Theme.Spacing.row) {
-                    ReleaseVideoThumbnail(video: video, width: 112, height: 63)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(video.title ?? "Видео").font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(2)
-                        if let category = video.category?.name { Text(category).font(.ax(.caption)).foregroundStyle(.secondary) }
-                        if let author = video.profile { Text(author.displayLogin).font(.ax(.caption)).foregroundStyle(.secondary) }
-                        if let timestamp = video.timestamp { Text(ProfileDate.text(timestamp)).font(.ax(.caption)).foregroundStyle(.secondary) }
-                    }
-                    Spacer(minLength: 0)
+                ReleaseVideoThumbnail(video: video, width: 172, height: 97)
+                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.borderless).disabled(video.playbackURL == nil)
+            .accessibilityLabel(video.title ?? "Видео")
+            .accessibilityHint(video.playbackURL == nil ? "Ссылка на видео недоступна" : "Воспроизвести")
+            // The title, the release and the kind of video, as on Android; no date.
+            VStack(alignment: .leading, spacing: 3) {
+                Text(video.title ?? "Видео").font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(2)
+                if let author = video.profile { Text(author.displayLogin).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1) }
+                Text(releaseTitle).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                if let category = video.category?.name {
+                    Text(category).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            .buttonStyle(.plain).disabled(video.playbackURL == nil)
-            .accessibilityHint(video.playbackURL == nil ? "Ссылка на видео недоступна" : "")
-            Button(action: onInfo) { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-                .buttonStyle(.borderless).accessibilityLabel("Информация о видео")
+            Spacer(minLength: 0)
+            Button(action: onInfo) {
+                Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 24, height: 44)
+            }
+            .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel("Информация о видео")
         }
     }
 }
@@ -152,6 +162,7 @@ private struct ReleaseVideoTile: View {
                     .padding(10)
             }
             .frame(width: 224, height: 126)
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain).disabled(video.playbackURL == nil)
         .contextMenu { Button("Информация о видео", systemImage: "info.circle", action: onInfo) }

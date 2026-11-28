@@ -6,6 +6,7 @@ struct DiscoverView: View {
     @Environment(AppEnvironment.self) private var env
     @State private var model: DiscoverViewModel?
     @State private var isShowingSearch = false
+    @State private var headerHidden = false
     @State private var isShowingSettings = false
     @State private var isShowingFilter = false
     @State private var filter = FilterRequest()
@@ -20,7 +21,10 @@ struct DiscoverView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                BrowsingHeader(onSettings: { isShowingSettings = true })
+                if !headerHidden {
+                    BrowsingHeader(onSettings: { isShowingSettings = true }, onSearch: { isShowingSearch = true })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                         if let model, model.hasCurrentViewer, !model.banners.isEmpty {
@@ -35,6 +39,7 @@ struct DiscoverView: View {
                 }
                 .refreshable { await model?.load() }
             }
+            .collapsesHeader($headerHidden)
             .navigationTitle("Обзор")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) { HomeSearchView() }

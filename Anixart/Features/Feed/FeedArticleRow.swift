@@ -11,6 +11,8 @@ struct FeedArticleRow: View {
     let source: Article
     let actions: FeedActionsModel
     var showsAbsoluteDate = false
+    /// On a profile each record is a rounded card of its own.
+    var isCard = false
     @State private var showsMore = false
     @State private var gallery: ProfileGalleryPresentation?
 
@@ -43,15 +45,26 @@ struct FeedArticleRow: View {
                         .padding(.vertical, 6).contentShape(Rectangle())
                 }.buttonStyle(.plain).padding(.horizontal, 16)
                 footer.padding(.horizontal, 16)
+                if let comment = article.popularComment, let message = comment.message, !message.isEmpty {
+                    popularComment(comment, message: message).padding(.horizontal, 16)
+                }
                 if actions.articleRefreshNeeded.contains(article.id) {
                     Button("Повторить обновление записи") { Task { await actions.refreshArticle(id: article.id) } }
                         .font(.ax(.caption)).padding(.horizontal, 16)
                         .disabled(actions.pendingArticles.contains(article.id))
                 }
             }
-            Rectangle().fill(Color.primary.opacity(0.05)).frame(height: 8)
+            if !isCard { Rectangle().fill(Color.primary.opacity(0.05)).frame(height: 8) }
         }
         .padding(.top, 16)
+        .padding(.bottom, isCard ? 16 : 0)
+        .background {
+            if isCard {
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.primary.opacity(0.08))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: isCard ? 24 : 0, style: .continuous))
+        .padding(.horizontal, isCard ? 8 : 0)
         .sheet(isPresented: $showsMore) { FeedArticleMoreSheet(source: article, actions: actions) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
         .onChange(of: env.session.viewerKey) { _, current in if actions.viewer != current { showsMore = false; gallery = nil } }
@@ -96,18 +109,64 @@ struct FeedArticleRow: View {
     private var footer: some View {
         HStack(spacing: 8) {
             NavigationLink(value: FeedRouteContext(route: .comments(article.id), viewer: actions.viewer)) {
-                Label(Format.count(article.commentCount), systemImage: "bubble.left")
-                    .padding(.horizontal, 10).padding(.vertical, 7).background(.quaternary, in: Capsule())
+                footerPill { Label(Format.count(article.commentCount), systemImage: "bubble.left") }
             }.buttonStyle(.plain)
             NavigationLink(value: FeedRouteContext(route: .reposts(article.id), viewer: actions.viewer)) {
-                Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left")
-                    .padding(.horizontal, 10).padding(.vertical, 7).background(.quaternary, in: Capsule())
+                footerPill { Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left") }
             }.buttonStyle(.plain)
+            ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)")) {
+                footerPill { Image(systemName: "square.and.arrow.up") }
+            }
+            .buttonStyle(.plain).accessibilityLabel("Поделиться")
             Spacer(minLength: 0)
             voteButton(-1, symbol: "chevron.down")
             Text(Format.count(article.voteCount)).monospacedDigit()
+                .foregroundStyle(Theme.scoreColor(article.voteCount ?? 0))
             voteButton(1, symbol: "chevron.up")
         }.font(.ax(.subheadline)).foregroundStyle(.secondary)
+    }
+
+    private func footerPill<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+    }
+
+    /// The comment the server picked for this record, in a frame. The author's own is
+    /// tagged; a high score frames it in green.
+    private func popularComment(_ comment: PopularComment, message: String) -> some View {
+        let score = comment.voteCount ?? 0
+        let isAuthor = comment.profile.map { profile in
+            profile.id == article.author?.id || profile.id == article.channel?.blogProfileId
+        } ?? false
+        return NavigationLink(value: FeedRouteContext(route: .comments(article.id), viewer: actions.viewer)) {
+            HStack(alignment: .top, spacing: 10) {
+                Avatar(url: AnixartURL.image(comment.profile?.avatar), size: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    if isAuthor {
+                        Text("Автор").font(.ax(.caption2, .semibold)).foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.accent.opacity(0.15), in: Capsule())
+                    }
+                    Text(message).font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                if score != 0 {
+                    Text(Format.count(score)).font(.ax(.caption, .semibold)).monospacedDigit()
+                        .foregroundStyle(Theme.scoreColor(score))
+                }
+            }
+            .padding(12)
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(score >= ProfileCommentPreviewCard.highlightScore
+                                  ? Theme.listColor(.watching).opacity(0.8) : Color.primary.opacity(0.14), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func voteButton(_ value: Int, symbol: String) -> some View {
@@ -163,7 +222,7 @@ private struct FeedArticleMoreSheet: View {
                     if article.isDeleted != true, let account = actions.viewer.account {
                         Section {
                             Button("Скрыть запись") { confirmsHide = true }
-                            Button("Пожаловаться") {
+                            Button("Пожаловаться", role: .destructive) {
                                 report = ProfileReportPresentation(kind: .article, entityID: article.id,
                                                                    title: "Запись из канала \(channel?.title ?? "пользователя")", account: account)
                             }

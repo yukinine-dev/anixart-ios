@@ -11,6 +11,18 @@ enum Theme {
     static var surface: Color { themeColor(\.surface) }
     static var raisedSurface: Color { themeColor(\.raisedSurface) }
     static var selection: Color { themeColor(\.selection) }
+    /// Popups sit on pure black in the dark theme instead of the raised grey of a sheet.
+    static var popupBackground: Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
+    }
+    /// The comment field panel: dark grey rather than the black page.
+    static var composerBackground: Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: 1) : UIColor(white: 0.94, alpha: 1) })
+    }
+    /// A score is green above zero, red below it and quiet at zero.
+    static func scoreColor(_ score: Int) -> Color {
+        score > 0 ? listColor(.watching) : (score < 0 ? listColor(.dropped) : Color.secondary)
+    }
     private static func themeColor(_ key: KeyPath<AppThemePalette, ThemeRGB>) -> Color {
         Color(uiColor: UIColor { traits in AppThemePalette.current(dark: traits.userInterfaceStyle == .dark)[keyPath: key].uiColor })
     }

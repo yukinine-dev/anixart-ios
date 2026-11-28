@@ -17,8 +17,11 @@ struct ReleaseListRow: View {
     var showsDailyDiscussion = false
     var showsWatchHistory = false
     var onOverflow: (() -> Void)?
+    @Environment(\.appThemePalette) private var palette
 
     private var posterWidth: CGFloat { 104 }
+    /// The theme accent, darkened so white lettering stays readable on a pale one.
+    private var plateColor: Color { palette.accent.mixed(with: ThemeRGB(0x000000), amount: 0.5).color }
 
     /// The «Анонс» word and the «скоро» chip belong to the Главная card rows only.
     private var showsAnnouncementMark: Bool { style == .card && !showsSeasonAndCategory }
@@ -39,17 +42,20 @@ struct ReleaseListRow: View {
                           aspectRatio: 2.0 / 3.0)
                 .overlay(alignment: .bottom) {
                     if style == .plain, let status = release.listStatus {
+                        // Half under the poster's edge, so it covers little of the picture.
                         Text(status.title)
-                            .font(.ax(.caption2, .medium))
-                            .foregroundStyle(Theme.listColor(status))
+                            .font(.ax(.caption2, .semibold))
+                            .foregroundStyle(.white)
                             .lineLimit(1)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .frame(maxWidth: .infinity)
-                            .background(.black.opacity(0.75), in: Capsule())
-                            .padding(6)
+                            .minimumScaleFactor(0.8)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(plateColor.opacity(0.85), in: Capsule())
+                            .offset(y: 9)
                     }
                 }
+                .padding(.bottom, style == .plain && release.listStatus != nil ? 9 : 0)
+
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {

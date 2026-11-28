@@ -11,6 +11,9 @@ struct ArticleInlineText: View {
         ArticleInlineParser.parse(html).reduce(Text("")) { result, span in
             var attributed = AttributedString(span.text)
             attributed.link = span.link
+            for range in ArticleHashtags.ranges(in: span.text) {
+                if let tagged = Range(range, in: attributed) { attributed[tagged].foregroundColor = Theme.accent }
+            }
             var text = Text(attributed).font(span.code ? .system(style, design: .monospaced) : .ax(style, span.bold ? .bold : weight))
             if span.italic { text = text.italic() }
             if span.underline { text = text.underline() }
@@ -19,6 +22,18 @@ struct ArticleInlineText: View {
         }
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Hashtags as the Android app finds them (its `regex_hashtag` string resource): word
+/// characters with at least one letter among them.
+enum ArticleHashtags {
+    static let pattern = "#(?=\\w*[a-zA-Zа-яА-ЯёЁ])(\\w{1,201})"
+
+    static func ranges(in text: String) -> [Range<String.Index>] {
+        guard text.contains("#"), let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+        return expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text) }
     }
 }
 

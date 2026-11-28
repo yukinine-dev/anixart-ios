@@ -210,7 +210,8 @@ struct ReleaseVideosView: View {
                     ReleaseVideoOverviewContent(model: overview, onPlay: play, onInfo: showInfo)
                 } else if let model {
                     PaginatedContent(paginator: model.paginator, emptyTitle: "Видео пока нет") { video in
-                        ReleaseVideoListEntry(video: video, onPlay: { play(video) }, onInfo: { showInfo(video) })
+                        ReleaseVideoListEntry(video: video, releaseTitle: release.displayTitle,
+                                              onPlay: { play(video) }, onInfo: { showInfo(video) })
                     }
                 } else { ProgressView().frame(maxWidth: .infinity).padding() }
             }
@@ -363,8 +364,9 @@ struct WebPlayerSheet: View {
     let title: String
 
     var body: some View {
-        EmbedPlayerView(url: url, title: title)
-            .ignoresSafeArea()
+        TrailerPlayerView(url: url)
+            .accessibilityLabel(title)
+            .ignoresSafeArea(edges: .bottom)
             .background(.black)
             .overlay(alignment: .topLeading) {
                 Button {

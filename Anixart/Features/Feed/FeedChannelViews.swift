@@ -38,6 +38,7 @@ struct FeedChannelListContent: View {
     let model: FeedChannelListModel
     let actions: FeedActionsModel
     var observesMembershipChanges = true
+    var showsEmptyState = true
     @State private var unsubscribeTarget: Channel?
 
     private var isManagedList: Bool {
@@ -52,7 +53,8 @@ struct FeedChannelListContent: View {
                 PaginatedContent(
                     paginator: model.paginator,
                     emptyTitle: isManagedList ? "Ой, а управлять-то нечем!" : "Похоже, нет ни одного канала",
-                    emptyMessage: isManagedList ? "Свой первый канал можно создать в веб-версии Anixart." : nil
+                    emptyMessage: isManagedList ? "Свой первый канал можно создать в веб-версии Anixart." : nil,
+                    showsEmptyState: showsEmptyState
                 ) { source in
                     let channel = actions.channel(source)
                     HStack(spacing: 8) {

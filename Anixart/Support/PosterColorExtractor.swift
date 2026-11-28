@@ -22,11 +22,19 @@ struct PosterTint: Equatable {
 }
 
 enum PosterColorExtractor {
+    /// The edge strips behind the two sides of the header, in top-down unit coordinates.
+    /// They skip the top and bottom of a poster, where the lettering usually is.
+    static let leftEdge = CGRect(x: 0, y: 0.2, width: 0.25, height: 0.55)
+    static let rightEdge = CGRect(x: 0.75, y: 0.2, width: 0.25, height: 0.55)
+
     /// The poster's most vivid hue, lightened, for text drawn on the dark header. Pixels are
     /// bucketed by hue and weighted by saturation x brightness, so a pink-haired character
     /// outweighs a grey background; the result is the average of the heaviest bucket.
-    static func dominantAccent(of image: UIImage) -> Color? {
-        guard let cgImage = image.cgImage else { return nil }
+    static func dominantAccent(of image: UIImage, in unitRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> Color? {
+        guard let source = image.cgImage else { return nil }
+        let crop = CGRect(x: unitRect.minX * CGFloat(source.width), y: unitRect.minY * CGFloat(source.height),
+                          width: unitRect.width * CGFloat(source.width), height: unitRect.height * CGFloat(source.height))
+        guard let cgImage = source.cropping(to: crop) else { return nil }
         let side = 32
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in

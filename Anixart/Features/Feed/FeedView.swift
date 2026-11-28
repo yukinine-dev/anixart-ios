@@ -5,12 +5,12 @@ import AnixartKit
 struct FeedView: View {
     @Environment(AppEnvironment.self) private var env
     @State private var model: FeedViewModel?
-    /// The last open tab survives leaving the section and relaunching the app.
-    @State private var selection: FeedTab = FeedTab(rawValue: UserDefaults.standard.string(forKey: "feed.lastTab") ?? "") ?? .my
+    @State private var selection: FeedTab = .fresh
+    @State private var headerHidden = false
     @State private var path: [FeedRouteContext] = []
     @State private var showsSearch = false
     @State private var showsSettings = false
-    @State private var onlySubscribedManaged = true
+    @State private var onlySubscribedManaged = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     @Namespace private var tabIndicator
@@ -20,7 +20,10 @@ struct FeedView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                BrowsingHeader(onSettings: { showsSettings = true }, onSearch: { showsSearch = true })
+                if !headerHidden {
+                    BrowsingHeader(onSettings: { showsSettings = true }, onSearch: { showsSearch = true })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 HStack(spacing: 0) { tabs.floatingStrip(); Spacer(minLength: 0) }
                 Group {
                     if let model, model.hasCurrentViewer {
@@ -37,6 +40,7 @@ struct FeedView: View {
                     }
                 }
             }
+            .collapsesHeader($headerHidden)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: FeedRouteContext.self) { context in
                 if let model { FeedDestinationView(context: context, actions: model.actions) }
@@ -49,7 +53,7 @@ struct FeedView: View {
                 if model?.viewer != env.session.viewerKey {
                     model = FeedViewModel(session: env.session)
                     if selection == .managed, !env.session.isSignedIn { selection = .my }
-                    onlySubscribedManaged = true
+                    onlySubscribedManaged = false
                 }
             }
             .task(id: loadKey) { await model?.load(selection) }
@@ -109,20 +113,23 @@ struct FeedView: View {
         guard selection != tab else { return }
         selectionMotion.register(tab, fromKeyboard: fromKeyboard)
         motion.perform(animated: !fromKeyboard) { selection = tab }
-        UserDefaults.standard.set(tab.rawValue, forKey: "feed.lastTab")
     }
 
     @ViewBuilder
     private func content(_ model: FeedViewModel) -> some View {
         switch selection {
         case .my:
-            FeedTimelineView(model: model.my, actions: model.actions, isActive: selection == .my) {
+            // Without subscriptions the suggestions say it all; no second «empty» notice.
+            FeedTimelineView(model: model.my, actions: model.actions, isActive: selection == .my,
+                             showsEmptyState: model.subscriptionCount.value?.subscriptionCount != 0) {
                 myHeader(model)
             }
         case .fresh:
             FeedTimelineView(model: model.fresh, actions: model.actions, isActive: selection == .fresh) { EmptyView() }
         case .managed:
             VStack(spacing: 0) {
+                // With nothing to manage the tab stays blank.
+                if !model.managed.paginator.items.isEmpty {
                 HStack {
                     Text("Управляемые").font(.ax(.headline))
                     Spacer()
@@ -134,7 +141,9 @@ struct FeedView: View {
                         Text("Только с подпиской").tag(true)
                     }.pickerStyle(.menu)
                 }.padding(.horizontal).padding(.vertical, 8)
-                FeedChannelListContent(model: model.managed, actions: model.actions, observesMembershipChanges: false)
+                }
+                FeedChannelListContent(model: model.managed, actions: model.actions, observesMembershipChanges: false,
+                                       showsEmptyState: false)
             }
         }
     }
@@ -197,6 +206,7 @@ struct FeedTimelineView<Header: View>: View {
     let model: FeedTimelineModel
     let actions: FeedActionsModel
     let isActive: Bool
+    var showsEmptyState = true
     @ViewBuilder var header: Header
 
     var body: some View {
@@ -206,7 +216,8 @@ struct FeedTimelineView<Header: View>: View {
                 if let error = actions.errorMessage {
                     Text(error).font(.ax(.subheadline)).foregroundStyle(.red).padding(.horizontal)
                 }
-                PaginatedContent(paginator: model.paginator, emptyTitle: "Похоже, нет ни одной записи") { article in
+                PaginatedContent(paginator: model.paginator, emptyTitle: "Похоже, нет ни одной записи",
+                                 showsEmptyState: showsEmptyState) { article in
                     FeedArticleRow(source: article, actions: actions)
                 }
                 if let error = model.updateError {
@@ -262,7 +273,12 @@ private struct FeedDateFilterButton: View {
                 ForEach(FeedDatePeriod.allCases) { Text($0.title).tag($0) }
             }
         } label: {
-            Label(model.filter.period.title, systemImage: "calendar")
+            // The default period is not spelled out beside «Мои подписки».
+            if model.filter.period == .latest {
+                Image(systemName: "calendar").frame(width: 32, height: 32).accessibilityLabel("Период")
+            } else {
+                Label(model.filter.period.title, systemImage: "calendar")
+            }
         }
         .buttonStyle(.plain)
     }

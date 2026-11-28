@@ -16,45 +16,16 @@ struct ProfileEmptySection: View {
     }
 }
 
-@MainActor
-struct ProfileSocialLinks: View {
-    @Environment(\.openURL) private var openURL
-    let profile: Profile
-    @State private var copiedDiscord = false
-
-    private var pages: [(name: String, icon: String, value: String)] {
+/// The social networks a profile can publish, with the icons shipped in the Android app.
+enum ProfileSocialService {
+    static func contacts(of profile: Profile) -> [(name: String, icon: String, value: String)] {
         guard profile.isSocialHidden != true else { return [] }
-        return [
-            ("VK", "person.2", profile.vkPage),
-            ("Telegram", "paperplane", profile.tgPage),
-            ("Discord", "bubble.left.and.bubble.right", profile.discordPage),
-            ("TikTok", "music.note", profile.ttPage)
-        ].compactMap { name, icon, page in
-            guard let page, !page.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            return (name, icon, page)
-        }
-    }
-
-    var body: some View {
-        ForEach(pages, id: \.name) { page in
-            Button {
-                if let url = ProfileSocialAddress.url(page.value, service: page.name) { openURL(url) }
-                else if page.name == "Discord" {
-                    UIPasteboard.general.string = page.value
-                    copiedDiscord = true
-                }
-            } label: {
-                Image(systemName: page.icon)
-                    .font(.ax(.headline))
-                    .frame(width: 48, height: 36)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        return [("VK", "SocialVK", profile.vkPage), ("Telegram", "SocialTelegram", profile.tgPage),
+                ("Discord", "SocialDiscord", profile.discordPage), ("TikTok", "SocialTikTok", profile.ttPage)]
+            .compactMap { name, icon, value in
+                guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+                return (name, icon, value)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(page.name)
-        }
-        .alert("Discord", isPresented: $copiedDiscord) {
-            Button("Понятно", role: .cancel) { }
-        } message: { Text("Имя пользователя скопировано") }
     }
 }
 
@@ -82,41 +53,56 @@ enum ProfileSocialAddress {
     }
 }
 
-/// This block stays below every one of the six interchangeable sections.
+/// The shared card behind the blocks of the statistics tab.
+private struct ProfileStatisticsCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal)
+    }
+}
+
+/// Viewing dynamics and recent views, the lower half of the statistics tab.
 @MainActor
 struct ProfileActivitySection: View {
     let profile: Profile
     let viewer: ProfileViewerKey?
     @State private var showsHelp = false
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var isVisible = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-            Divider().padding(.horizontal)
-            SectionHeader(title: "Динамика просмотра серий")
-            if let dynamics = profile.watchDynamics, !dynamics.isEmpty {
-                ProfileWatchChart(points: dynamics)
-            } else {
-                ProfileEmptySection(message: "Данных о просмотрах пока нет")
-            }
-            Button("Узнать подробнее") { showsHelp = true }
-                .font(.ax(.subheadline, .medium))
-                .frame(maxWidth: .infinity)
-            Divider().padding(.horizontal)
-            SectionHeader(title: "Просмотрено недавно")
-            if let history = profile.history, !history.isEmpty {
-                // Keep the rows/links in one hierarchy when the schedule pauses.
-                TimelineView(RecentViewingTimelineSchedule(isActive: scenePhase == .active && isVisible)) { time in
-                    recentRows(history, now: time.date)
+        VStack(spacing: 8) {
+            ProfileStatisticsCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Динамика просмотра").font(.ax(.title3, .semibold))
+                        Spacer()
+                        Button { showsHelp = true } label: {
+                            Image(systemName: "info.circle").font(.ax(.title3)).foregroundStyle(.secondary)
+                                .frame(width: 32, height: 32).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("О динамике просмотра")
+                    }
+                    .padding(.horizontal, 20)
+                    if let dynamics = profile.watchDynamics, !dynamics.isEmpty {
+                        ProfileWatchChart(points: dynamics)
+                    } else {
+                        ProfileEmptySection(message: "Данных о просмотрах пока нет")
+                    }
                 }
-            } else {
-                ProfileEmptySection(message: "История просмотра пуста")
+            }
+            if let history = profile.history, !history.isEmpty {
+                ProfileStatisticsCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Просмотрено недавно").font(.ax(.title3, .semibold)).padding(.horizontal, 20)
+                        recentRow(history)
+                    }
+                }
             }
         }
-        .padding(.top, Theme.Spacing.section)
-        .onAppear { isVisible = true }
-        .onDisappear { isVisible = false }
         .sheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "Динамика просмотра", paragraphs: [
                 "Динамика просмотра серий за текущий день станет доступна только на следующий день."
@@ -124,26 +110,63 @@ struct ProfileActivitySection: View {
         }
     }
 
-    private func recentRows(_ history: [Release], now: Date) -> some View {
-        ForEach(history) { release in
-            NavigationLink {
-                ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
-            } label: {
-                HStack(spacing: 16) {
-                    ReleasePoster(url: release.posterURL, width: 48, aspectRatio: 2.0 / 3.0)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(release.displayTitle).font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(2)
-                        RecentViewingMetadata(release: release, now: now)
+    private func recentRow(_ history: [Release]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(history) { release in
+                    NavigationLink {
+                        ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ReleasePoster(url: release.posterURL, width: 96, aspectRatio: 2.0 / 3.0)
+                            Text(release.displayTitle).font(.ax(.footnote)).foregroundStyle(.primary)
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                            if let episode = release.lastViewedEpisodeText {
+                                Text(episode).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .frame(width: 96, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    Spacer(minLength: 0)
+                    .buttonStyle(.plain)
                 }
-                .contentShape(Rectangle())
-                .padding(.horizontal)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
         }
     }
 
+}
+
+/// All five watch lists, one row each, under the statistics.
+@MainActor
+struct ProfileAllListsCard: View {
+    let profile: Profile
+    let viewer: ProfileViewerKey?
+
+    var body: some View {
+        ProfileStatisticsCard {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Все списки").font(.ax(.title3, .semibold)).padding(.horizontal, 20).padding(.bottom, 6)
+                ForEach(ProfileListStatus.allCases) { status in
+                    NavigationLink {
+                        ProfileListView(profileID: profile.id, status: status, viewer: viewer)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Circle().fill(Theme.listColor(status)).frame(width: 12, height: 12)
+                            Text(status.title).font(.ax(.body)).foregroundStyle(.primary)
+                            Spacer()
+                            Text(Format.count(profile.listCount(for: status)))
+                                .font(.ax(.body)).monospacedDigit().foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.ax(.caption)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 20).padding(.vertical, 11)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
 }
 
 struct ProfileWatchChart: View {
@@ -153,29 +176,29 @@ struct ProfileWatchChart: View {
     var body: some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .bottom, spacing: 16) {
+                HStack(alignment: .bottom, spacing: 12) {
                     ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                         VStack(spacing: 8) {
                             VStack(spacing: 5) {
                                 Spacer(minLength: 0)
                                 Text("\(max(0, point.count ?? 0))")
                                     .font(.ax(.subheadline, .medium)).foregroundStyle(.secondary)
-                                UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7)
+                                UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9)
                                     .fill(Color.primary.opacity(0.85))
-                                    .frame(width: 22, height: max(8, 116 * CGFloat(max(0, point.count ?? 0)) / CGFloat(maximum)))
+                                    .frame(width: 28, height: max(14, 116 * CGFloat(max(0, point.count ?? 0)) / CGFloat(maximum)))
                             }
                             .frame(height: 146)
                             Text(dayLabel(point))
-                                .font(.ax(.caption)).foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(-55))
-                                .frame(width: 34, height: 42)
+                                .font(.ax(.caption2)).foregroundStyle(.secondary)
+                                .lineLimit(1).fixedSize()
                         }
+                        .frame(minWidth: 34)
                         .id(index)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(dayLabel(point)): просмотрено \(point.count ?? 0) серий")
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, 20)
             }
             .onAppear { reader.scrollTo(points.count - 1, anchor: .trailing) }
             .onChange(of: points) { _, _ in reader.scrollTo(points.count - 1, anchor: .trailing) }
@@ -219,11 +242,14 @@ struct ProfileHelpSheet: View {
                 }
                 .padding(24)
             }
+            .background(Theme.popupBackground)
+            .toolbarBackground(Theme.popupBackground, for: .navigationBar)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Понятно") { dismiss() } } }
         }
         .presentationDetents(ProfileInfoPresentationPolicy.sheetDetents(vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
+        .presentationBackground(Theme.popupBackground)
     }
 }
 

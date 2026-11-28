@@ -60,17 +60,13 @@ struct ProfileContactButton: View {
     let profile: Profile
     let viewer: ProfileViewerKey?
     @Binding var infoPresentation: ProfileInfoPresentation?
+    /// Set on the viewer's own profile, where the same popup edits the links.
+    var editAccount: ProfileAccountKey? = nil
+    var isOwn = false
     @State private var copiedDiscord = false
+    @State private var showsEditor = false
 
-    private var contacts: [(name: String, icon: String, value: String)] {
-        guard profile.isSocialHidden != true else { return [] }
-        return [("VK", "person.2", profile.vkPage), ("Telegram", "paperplane", profile.tgPage),
-                ("Discord", "bubble.left.and.bubble.right", profile.discordPage), ("TikTok", "music.note", profile.ttPage)]
-            .compactMap { name, icon, value in
-                guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-                return (name, icon, value)
-            }
-    }
+    private var contacts: [(name: String, icon: String, value: String)] { ProfileSocialService.contacts(of: profile) }
 
     var body: some View {
         Button {
@@ -88,12 +84,16 @@ struct ProfileContactButton: View {
         .buttonStyle(.plain).accessibilityLabel("Связаться")
         .disabled(viewer != env.session.viewerKey)
         .profileInfoPresentation($infoPresentation, source: .contacts, title: "Контакты") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Связаться с \(profile.displayLogin)").font(.ax(.headline))
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                if !isOwn {
+                    Text("Связаться с \(profile.displayLogin)").font(.ax(.headline))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if contacts.isEmpty {
-                    Text(profile.isSocialHidden == true ? "Пользователь скрыл публичные контакты." : "Пользователь не указал публичные контакты.")
+                    Text(profile.isSocialHidden == true ? "Пользователь скрыл публичные контакты."
+                         : (isOwn ? "Вы не указали публичные контакты." : "Пользователь не указал публичные контакты."))
                         .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ForEach(contacts, id: \.name) { contact in
                         Button {
@@ -104,14 +104,45 @@ struct ProfileContactButton: View {
                             }
                             else if contact.name == "Discord" { UIPasteboard.general.string = contact.value; copiedDiscord = true }
                         } label: {
-                            Label(contact.name, systemImage: contact.icon).font(.ax(.body))
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                            contactRow(contact.name, value: contact.value) {
+                                Image(contact.icon).resizable().scaledToFit().frame(width: 28, height: 28)
+                            }
                         }.buttonStyle(.plain)
                     }
                 }
                 if copiedDiscord { Text("Имя Discord скопировано").font(.ax(.caption)).foregroundStyle(.secondary) }
+                if isOwn, editAccount != nil {
+                    Button {
+                        infoPresentation = nil
+                        showsEditor = true
+                    } label: {
+                        contactRow("Изменить социальные сети", value: nil) {
+                            Image(systemName: "plus").font(.ax(.headline)).frame(width: 28, height: 28)
+                        }
+                    }.buttonStyle(.plain)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationDestination(isPresented: $showsEditor) {
+            ProfileSocialEditorView(profileID: profile.id, account: editAccount)
         }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { infoPresentation = nil; copiedDiscord = false } }
+    }
+
+    /// One network per card, aligned to the leading edge.
+    private func contactRow<Icon: View>(_ title: String, value: String?, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 14) {
+            icon()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.ax(.body, .medium))
+                if let value { Text(value).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
     }
 }

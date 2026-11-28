@@ -38,6 +38,38 @@ struct ProfileBadgeImage: View {
     }
 }
 
+/// The badge beside a comment author's name, the size of an emoji. Type 0 is a flat
+/// picture; the others (the pumpkin among them) are Lottie files.
+@MainActor
+struct CommentAuthorBadge: View {
+    let url: String?
+    let type: Int?
+    var name: String?
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
+    @State private var isVisible = false
+
+    var body: some View {
+        if let url = AnixartURL.image(url) {
+            Group {
+                if (type ?? 0) == 0 {
+                    CachedAsyncImage(url: url, maxPixelSize: 66) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                } else {
+                    ProfileAnimatedBadgeImage(url: url, isAnimating: ProfileBadgePlayback.allowsAnimation(
+                        isVisible: isVisible, isActive: scenePhase == .active,
+                        reduceMotion: reduceMotion, resourceSaving: resourceSaving), showsPlaceholder: false)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .clipped()
+            .onAppear { isVisible = true }
+            .onDisappear { isVisible = false }
+            .accessibilityLabel(name ?? "Значок")
+        }
+    }
+}
+
 private struct ProfileBadgeImageVisibility: PreferenceKey {
     static var defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
@@ -53,6 +85,7 @@ private struct ProfileBadgeImagePlaceholder: View {
 private struct ProfileAnimatedBadgeImage: View {
     let url: URL
     let isAnimating: Bool
+    var showsPlaceholder = true
     @State private var animation: LottieAnimation?
     @State private var loadedURL: URL?
 
@@ -60,8 +93,11 @@ private struct ProfileAnimatedBadgeImage: View {
         Group {
             if let animation, loadedURL == url {
                 ProfileBadgeLottieView(animation: animation, isAnimating: isAnimating)
-            } else {
+            } else if showsPlaceholder {
+                // Its inset leaves nothing visible at the size of an emoji.
                 ProfileBadgeImagePlaceholder()
+            } else {
+                Color.clear
             }
         }
         .task(id: url) {

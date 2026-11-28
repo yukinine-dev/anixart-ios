@@ -54,6 +54,9 @@ struct ProfileView: View {
     @State private var identityInfo: ProfileInfoPresentation?
     @State private var showsRegistration = false
     @State private var isOrderingBadges = false
+    @State private var refreshID = 0
+    @State private var blogMutedOverride: Bool?
+    @State private var isTogglingBlogMute = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     @Namespace private var sectionHighlight
@@ -94,14 +97,8 @@ struct ProfileView: View {
                         StatusMessageView(title: "Не удалось обновить профиль", message: errorMessage,
                                           retry: { await load(force: true) })
                     }
-                    // Android shows no friends block for someone without friends.
-                    if profile.isCountsHidden != true, ownsProfile || (profile.friendCount ?? 0) > 0 {
-                        friendsRow(profile).padding(.bottom, 12)
-                    }
-                    if profile.hasHiddenProfileSections {
-                        Label("Пользователь ограничил доступ к некоторым разделам профиля", systemImage: "lock")
-                            .font(.ax(.subheadline)).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center).padding()
+                    if !ownsProfile, profile.hasHiddenProfileSections || profile.isSocialHidden == true {
+                        privacyNotice
                     }
                     ProfileThemedSection(profile: profile) {
                         VStack(spacing: 0) {
@@ -126,11 +123,9 @@ struct ProfileView: View {
                     // The tabs sit on their own rounded sheet.
                     .background(Color.primary.opacity(0.06))
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous))
-                    if profile.isStatsHidden != true {
-                        ProfileActivitySection(profile: profile, viewer: model.viewerKey)
-                    }
                     ProfileBlogSection(profile: profile, channel: model.blog, viewer: model.viewerKey,
-                                       errorMessage: model.blogErrorMessage, retry: { await load(force: true) })
+                                       errorMessage: model.blogErrorMessage, retry: { await load(force: true) },
+                                       refreshID: refreshID)
                 }
                 .padding(.bottom, Theme.Spacing.section)
             } else if isLoading || model.viewerKey != env.session.viewerKey && errorMessage == nil {
@@ -152,7 +147,12 @@ struct ProfileView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load(force: true) }
+        // The refresh runs in its own task: SwiftUI cancels the pull-to-refresh task as
+        // soon as the screen re-renders, which silently threw the new profile away.
+        .refreshable {
+            await Task { await load(force: true) }.value
+            refreshID += 1
+        }
         .task(id: ProfileReloadKey(profileID: profileID, profileRevision: env.session.profileRevision,
                                   sessionRevision: env.session.sessionRevision,
                                   viewerAccount: env.session.accountKey)) { await load(force: true) }
@@ -170,6 +170,7 @@ struct ProfileView: View {
             identityInfo = nil
             isOrderingBadges = false
             sectionMotion.reset()
+            blogMutedOverride = nil
         }
         .navigationDestination(isPresented: $isShowingSearch) { UserSearchView(viewer: searchViewer) }
         .navigationDestination(isPresented: $isShowingLoginHistory) {
@@ -298,6 +299,12 @@ struct ProfileView: View {
                     }
                     .buttonStyle(.plain)
                 } else { Text(profile.displayLogin).font(.ax(.title2, .bold)) }
+                if profile.isVerified ?? false {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.ax(.subheadline))
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityLabel("Подтверждённый профиль")
+                }
                 if let badge = profile.selectedBadge {
                     Button {
                         installedBadge.open(profile: profile, viewer: model.viewerKey, currentViewer: env.session.viewerKey)
@@ -311,11 +318,30 @@ struct ProfileView: View {
                         .font(.ax(.subheadline))
                         .foregroundStyle(Theme.sponsorGold)
                 }
-                if profile.isVerified ?? false {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(Theme.accent)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let score = profile.ratingScore {
+                    ProfileReputationBadge(login: profile.displayLogin, score: score, isOwn: ownsProfile,
+                                           viewer: model.viewerKey, infoPresentation: $identityInfo,
+                                           onOwnInfo: { identityInfo = nil; showsReputation = true })
+                    Text("•").foregroundStyle(.secondary)
                 }
+                Button { showsRegistration.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Text(showsRegistration ? "на проекте с \(registered(profile) ?? "—")"
+                             : (profile.isOnline == true ? "в сети" : "не в сети"))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.right").font(.ax(.caption2))
+                    }.font(.ax(.subheadline)).foregroundStyle(.secondary)
+                }.buttonStyle(.plain)
+            }
+            .padding(.top, 2)
+            .padding(.horizontal, 20)
+
+            // Android shows no friends block for someone without friends.
+            if profile.isCountsHidden != true, ownsProfile || (profile.friendCount ?? 0) > 0 {
+                friendsRow(profile)
             }
 
             if let status = profile.status, !status.isEmpty {
@@ -328,32 +354,6 @@ struct ProfileView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let score = profile.ratingScore {
-                    ProfileReputationBadge(login: profile.displayLogin, score: score, isOwn: ownsProfile,
-                                           viewer: model.viewerKey, infoPresentation: $identityInfo,
-                                           onOwnInfo: { identityInfo = nil; showsReputation = true })
-                }
-                if ownsProfile, let joined = registered(profile) {
-                    if profile.ratingScore != nil { Text("•").foregroundStyle(.secondary) }
-                    Text("на проекте с \(joined)")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(.secondary)
-                } else if !ownsProfile {
-                    if profile.ratingScore != nil { Text("•").foregroundStyle(.secondary) }
-                    Button { showsRegistration.toggle() } label: {
-                        HStack(spacing: 4) {
-                            Text(showsRegistration ? "на проекте с \(registered(profile) ?? "—")"
-                                 : (profile.isOnline == true ? "В сети" : "был(а) в сети \(Format.commentDate(profile.lastActivityDate) ?? "—")"))
-                                .fixedSize(horizontal: false, vertical: true)
-                            Image(systemName: "chevron.right").font(.ax(.caption2))
-                        }.font(.ax(.caption)).foregroundStyle(.secondary)
-                    }.buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 2)
-            .padding(.horizontal, 20)
             }
             .frame(maxWidth: .infinity)
             .background(alignment: .top) {
@@ -363,6 +363,17 @@ struct ProfileView: View {
             .padding(.top, -32)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var privacyNotice: some View {
+        Label("У пользователя установлены настройки приватности. Некоторая информация для вас может быть недоступна",
+              systemImage: "lock")
+            .font(.ax(.subheadline)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal)
+            .padding(.bottom, 14)
     }
 
     private func performAvatarCommand(_ command: ProfileAvatarCommand, profile: Profile) {
@@ -415,7 +426,8 @@ struct ProfileView: View {
                     .disabled(isChangingRelationship || isLoading || !hasCurrentViewer)
                 }
 
-                if !ownsProfile { ProfileContactButton(profile: profile, viewer: model.viewerKey, infoPresentation: $identityInfo) }
+                ProfileContactButton(profile: profile, viewer: model.viewerKey, infoPresentation: $identityInfo,
+                                     editAccount: ownsProfile ? model.viewerAccount : nil, isOwn: ownsProfile)
 
                 Menu {
                     Button {
@@ -432,21 +444,29 @@ struct ProfileView: View {
                         UIPasteboard.general.url = AnixartEnvironment.webBaseURL.appendingPathComponent("profile/\(profileID)")
                         notice = "Ссылка на профиль скопирована"
                     } label: {
-                        Label("Скопировать ссылку", systemImage: "link")
+                        Label("Скопировать ссылку", systemImage: "doc.on.doc")
+                    }
+                    if !ownsProfile, env.session.isSignedIn, let blog = model.blog, blog.isDeleted != true {
+                        let isMuted = blogMutedOverride ?? (blog.isMuted == true)
+                        Button { Task { await setBlogMuted(!isMuted, channelID: blog.id) } } label: {
+                            Label(isMuted ? "Показывать блог в ленте" : "Скрыть блог из ленты",
+                                  systemImage: isMuted ? "eye" : "eye.slash")
+                        }
+                        .disabled(isTogglingBlogMute || !hasCurrentViewer || model.viewerAccount == nil)
                     }
                     if !ownsProfile, env.session.isSignedIn {
-                        Button {
+                        Button(role: .destructive) {
                             if let account = model.viewerAccount {
                                 report = ProfileReportPresentation(kind: .profile, entityID: profileID,
                                                                    title: profile.displayLogin, account: account)
                             }
-                        } label: { Label("Пожаловаться", systemImage: "flag") }
+                        } label: { Label("Пожаловаться", systemImage: "info.circle") }
                         .disabled(!hasCurrentViewer || isLoading)
                         Button(role: .destructive) {
                             blockAccount = model.viewerAccount
                             pendingBlock = profile
                         } label: {
-                            Label(profile.isBlocked == true ? "Разблокировать" : "Заблокировать", systemImage: "hand.raised")
+                            Label(profile.isBlocked == true ? "Разблокировать" : "Заблокировать", systemImage: "nosign")
                         }
                         .disabled(isChangingRelationship || isLoading || !hasCurrentViewer || model.viewerAccount == nil)
                     }
@@ -456,27 +476,10 @@ struct ProfileView: View {
                         .frame(width: 46, height: 46)
                         .background(Theme.raisedSurface, in: Circle())
                 }
+                .menuOrder(.fixed)
                 .foregroundStyle(.primary)
                 .accessibilityLabel("Меню профиля")
             }
-
-            HStack(spacing: 10) {
-                ProfileSocialLinks(profile: profile)
-                if ownsProfile {
-                    NavigationLink {
-                        ProfileSocialEditorView(profileID: profileID, account: model.viewerAccount)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.ax(.headline))
-                            .frame(width: 58, height: 36)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Изменить социальные сети")
-                    .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
-                }
-            }
-            .padding(.top, 4)
         }
         .padding(.horizontal)
         .padding(.top, 14)
@@ -485,39 +488,27 @@ struct ProfileView: View {
 
     // MARK: - Friends
 
-    @ViewBuilder
+    /// Compact: three avatars and the count, centred under the rating.
     private func friendsRow(_ profile: Profile) -> some View {
         let friends = profile.friendsPreview ?? []
-        NavigationLink {
+        return NavigationLink {
             FriendsView(profileID: profileID, viewer: model.viewerKey)
         } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Plural.friends(profile.friendCount ?? friends.count))
-                        .font(.ax(.headline))
-                        .foregroundStyle(.primary)
-                    Text(
-                        friends.isEmpty
-                            ? "Друзей пока нет"
-                            // Android names the first two and folds the rest into
-                            // "и другие" rather than listing all three previews.
-                            : (friends.count > 2
-                               ? friends.prefix(2).map(\.displayLogin).joined(separator: ", ") + " и другие"
-                               : friends.prefix(2).map(\.displayLogin).joined(separator: ", "))
-                    )
-                    .font(.ax(.subheadline))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-                Spacer(minLength: 12)
-                HStack(spacing: -10) {
-                    ForEach(friends.prefix(3)) { friend in
-                        Avatar(url: friend.avatarURL, size: 42, isOnline: false)
+            HStack(spacing: 10) {
+                if !friends.isEmpty {
+                    HStack(spacing: -8) {
+                        ForEach(friends.prefix(3)) { friend in
+                            Avatar(url: friend.avatarURL, size: 28, isOnline: false)
+                                .overlay(Circle().stroke(palette.background.color, lineWidth: 2))
+                        }
                     }
                 }
+                Text(Plural.friends(profile.friendCount ?? friends.count))
+                    .font(.ax(.subheadline, .medium))
+                    .foregroundStyle(.primary)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 14)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -529,21 +520,23 @@ struct ProfileView: View {
         HStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 8) {
                         ForEach(profile?.visibleSections ?? []) { candidate in
                             Button { selectSection(candidate) } label: {
                                 SelectionLabel(title: candidate.title, isSelected: section == candidate,
-                                               style: .subheadline, systemImage: candidate.systemImage)
+                                               style: .footnote, systemImage: candidate.systemImage)
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .frame(minHeight: 44)
+                                    .padding(.vertical, 7)
+                                    .frame(minHeight: 36)
+                                    .background(Color.primary.opacity(0.1), in: Capsule())
                                     .background {
                                         SelectionChipBackground(isSelected: section == candidate,
-                                                                shape: RoundedRectangle(cornerRadius: 10),
-                                                                color: Color.primary.opacity(0.06), namespace: sectionHighlight)
+                                                                shape: Capsule(),
+                                                                color: Color.primary.opacity(0.14),
+                                                                namespace: sectionHighlight)
                                     }
                                     .foregroundStyle(section == candidate ? .primary : .secondary)
-                                    .contentShape(RoundedRectangle(cornerRadius: 10))
+                                    .contentShape(Capsule())
                                 }
                             .buttonStyle(.plain)
                             .onKeyPress(.return) { selectSection(candidate, fromKeyboard: true); return .handled }
@@ -606,7 +599,11 @@ struct ProfileView: View {
             if profile.isStatsHidden ?? false {
                 hiddenNotice
             } else {
-                ProfileStatisticsSection(profile: profile, profileID: profileID, viewer: model.viewerKey)
+                VStack(spacing: 8) {
+                    ProfileStatisticsSection(profile: profile, profileID: profileID, viewer: model.viewerKey)
+                    ProfileActivitySection(profile: profile, viewer: model.viewerKey)
+                    ProfileAllListsCard(profile: profile, viewer: model.viewerKey)
+                }
             }
         case .votes:
             if profile.isStatsHidden == true { hiddenNotice }
@@ -676,6 +673,20 @@ struct ProfileView: View {
         }
     }
 
+    private func setBlogMuted(_ muted: Bool, channelID: Int) async {
+        guard let account = model.viewerAccount, env.session.accountKey == account, !isTogglingBlogMute else { return }
+        isTogglingBlogMute = true
+        defer { isTogglingBlogMute = false }
+        do {
+            try await env.session.sendConfirmedAccountRequest(muted ? ChannelEndpoints.hide(channelID: channelID)
+                                                             : ChannelEndpoints.unhide(channelID: channelID), for: account)
+            blogMutedOverride = muted
+            notice = muted ? "Записи блога скрыты из ленты" : "Записи блога снова показываются в ленте"
+        } catch {
+            if !ProfileRequestFailure.isCancellation(error) { notice = Paginator<Release>.message(for: error) }
+        }
+    }
+
     private func toggleBlock(_ profile: Profile, for account: ProfileAccountKey?) async {
         guard let account, env.session.accountKey == account, !isChangingRelationship,
               !isLoading, hasCurrentViewer else { return }
@@ -716,7 +727,6 @@ struct ProfileStatisticsSection: View {
     let profile: Profile
     let profileID: Int
     let viewer: ProfileViewerKey?
-    @State private var isShowingHelp = false
     @AppStorage(ProfileWatchTimeFormat.storageKey) private var watchTimeFormat = ProfileWatchTimeFormat.daysAndHours.rawValue
 
     private var slices: [(status: ProfileListStatus, count: Int)] {
@@ -760,6 +770,7 @@ struct ProfileStatisticsSection: View {
                 numberCard(Format.exact(profile.watchedEpisodeCount), "серий просмотрено")
                 numberCard(watchedTimeText, "время просмотра")
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             let rows = ProfileStatisticsPreferences(profile: profile).rows
             if !rows.isEmpty {
@@ -770,15 +781,8 @@ struct ProfileStatisticsSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-
-            Button("Показать списки") { isShowingHelp = true }
-                .font(.ax(.subheadline, .medium))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
         }
         .padding(.horizontal)
-        .sheet(isPresented: $isShowingHelp) { ProfileStatisticsHelpView() }
     }
 
     @ViewBuilder
@@ -802,10 +806,11 @@ struct ProfileStatisticsSection: View {
     private func numberCard(_ value: String, _ caption: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(value).font(.ax(.title, .semibold)).monospacedDigit().lineLimit(2).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
             Text(caption).font(.ax(.subheadline)).foregroundStyle(.secondary)
         }
         .padding(20)
-        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 136, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 

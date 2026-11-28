@@ -110,42 +110,66 @@ struct ProfileCommentLink: View {
     }
 }
 
+/// The Android card: where the comment was left, the text, then the date with the score
+/// on a tinted chip. Many likes give the card an accent frame.
 struct ProfileCommentPreviewCard: View {
     let comment: ProfileComment
+    /// How many points make a comment stand out. The Android threshold is unknown.
+    static let highlightScore = 10
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Avatar(url: AnixartURL.image(comment.profile?.avatar), size: 40)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(comment.profile?.login ?? "Пользователь").font(.ax(.subheadline, .medium)).foregroundStyle(.primary)
-                    if let date = Format.relativeDate(comment.date) {
-                        Text(date).font(.ax(.caption)).foregroundStyle(.secondary)
-                    }
-                }
-                Text(ProfileCommentPresentation.parentTitle(comment)).font(.ax(.caption)).foregroundStyle(Theme.accent).lineLimit(2)
-                if comment.isDeleted == true {
-                    Text("Комментарий удалён").foregroundStyle(.secondary)
-                } else if comment.isSpoiler == true {
-                    Label("Содержит спойлер", systemImage: "eye.slash").foregroundStyle(.secondary)
-                } else {
-                    Text(comment.message ?? "").foregroundStyle(.primary).lineLimit(5)
-                }
-                HStack(spacing: 14) {
-                    Label(Format.count(comment.voteCount), systemImage: "hand.thumbsup")
-                    Label(Format.count(comment.replyCount), systemImage: "bubble.left")
-                }
-                .font(.ax(.caption)).foregroundStyle(.secondary)
+        let score = comment.voteCount ?? 0
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 4) {
+                Text(ProfileCommentPresentation.parentPrefix(comment)).foregroundStyle(.secondary)
+                Text(ProfileCommentPresentation.parentTitle(comment)).fontWeight(.semibold).lineLimit(1)
+                Image(systemName: "chevron.right").font(.ax(.caption2)).foregroundStyle(.secondary)
             }
             .font(.ax(.subheadline))
-            Spacer(minLength: 0)
+            if comment.isDeleted == true {
+                Text("Комментарий удалён").font(.ax(.body)).foregroundStyle(.secondary)
+            } else if comment.isSpoiler == true {
+                Label("Содержит спойлер", systemImage: "eye.slash").font(.ax(.body)).foregroundStyle(.secondary)
+            } else {
+                Text(comment.message ?? "").font(.ax(.body)).foregroundStyle(.primary).lineLimit(5)
+                    .multilineTextAlignment(.leading)
+            }
+            HStack(spacing: 14) {
+                Text(Format.commentDate(comment.date) ?? "").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let replies = comment.replyCount, replies > 0 {
+                    Label(Format.count(replies), systemImage: "bubble.left")
+                        .font(.ax(.caption)).foregroundStyle(.secondary)
+                }
+                Text(Format.count(score)).font(.ax(.subheadline, .semibold)).monospacedDigit()
+                    .foregroundStyle(Theme.scoreColor(score))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Theme.scoreColor(score).opacity(0.15),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
         }
-        .padding(.vertical, 10)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(score >= Self.highlightScore ? Theme.listColor(.watching).opacity(0.8)
+                              : Color.primary.opacity(0.1), lineWidth: 1)
+        }
         .contentShape(Rectangle())
     }
 }
 
 enum ProfileCommentPresentation {
+    static func parentPrefix(_ comment: ProfileComment) -> String {
+        if comment.release != nil { return "к релизу" }
+        if comment.collection != nil { return "к коллекции" }
+        if let article = comment.article {
+            return article.value?.channel?.isBlog == true ? "к записи в блоге" : "к записи в канале"
+        }
+        return "к"
+    }
+
     static func parentTitle(_ comment: ProfileComment) -> String {
         if let release = comment.release { return release.value?.displayTitle ?? "Комментарий к релизу" }
         if let collection = comment.collection { return collection.value?.displayTitle ?? "Комментарий к коллекции" }
@@ -446,7 +470,7 @@ struct ProfileCommentRow: View {
     @State private var openedProfileID: Int?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 18) {
             if let profile = comment.profile {
                 Button { openedProfileID = profile.id } label: { Avatar(url: AnixartURL.image(profile.avatar), size: isReply ? 36 : 44) }
                     .buttonStyle(.plain)
@@ -457,10 +481,7 @@ struct ProfileCommentRow: View {
                     if let profile = comment.profile {
                         Button(profile.login ?? "Пользователь") { openedProfileID = profile.id }
                             .buttonStyle(.plain).font(.ax(.body, .medium)).lineLimit(1)
-                        if let url = AnixartURL.image(profile.badgeUrl) {
-                            CachedAsyncImage(url: url, maxPixelSize: 80) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
-                                .frame(width: 22, height: 22)
-                        }
+                        CommentAuthorBadge(url: profile.badgeUrl, type: profile.badgeType, name: profile.badgeName)
                         if profile.isSponsor == true { Image(systemName: "crown.fill").foregroundStyle(Theme.sponsorGold) }
                     } else { Text("Пользователь").font(.ax(.body, .medium)) }
                     Text((Format.commentDate(comment.date) ?? ProfileDate.text(comment.timestamp)) + (comment.isEdited == true ? " • изменён" : ""))
@@ -497,6 +518,7 @@ struct ProfileCommentRow: View {
                         Spacer(minLength: 0)
                         voteButton(.negative, icon: "chevron.down")
                         Text(Format.count(comment.voteCount)).monospacedDigit()
+                            .foregroundStyle(Theme.scoreColor(comment.voteCount ?? 0))
                         voteButton(.positive, icon: "chevron.up")
                     }
                     .font(.ax(.subheadline))
@@ -559,8 +581,7 @@ struct ProfileCommentComposer: View {
                     Link("Правила", destination: AnixartEnvironment.webBaseURL.appendingPathComponent("rules"))
                     Spacer()
                     Button(action: onSend) {
-                        Group { if isSending { ProgressView() } else { Image(systemName: "arrow.up") } }
-                            .frame(width: 44, height: 44).background(Color.primary.opacity(0.1), in: Circle())
+                        CommentSendLabel(isSending: isSending)
                     }
                     .buttonStyle(.plain)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -573,7 +594,7 @@ struct ProfileCommentComposer: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
         }
-        .background(.bar)
+        .background(Theme.composerBackground)
     }
 }
 

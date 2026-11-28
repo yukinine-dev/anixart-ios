@@ -9,13 +9,18 @@ struct ReleaseDetailHeader: View {
     let onTitles: () -> Void
     /// Opens the poster full screen, where it can be zoomed and saved.
     var onPoster: (() -> Void)?
+    /// False keeps the backdrop inside the header, so nothing above it gets covered.
+    var extendsBackdrop = true
     /// Only the original-name color comes from the poster; the backdrop is the poster itself.
     @State private var accent: Color?
+    /// The two washes of the backdrop: the poster's left and right edge colors.
+    @State private var leftWash: Color?
+    @State private var rightWash: Color?
     @State private var ageBadge: UIImage?
     @Environment(\.displayScale) private var displayScale
 
-    static let posterHeight: CGFloat = 372
-    static let backdropHeight: CGFloat = 412
+    static let posterHeight: CGFloat = 336
+    static let backdropHeight: CGFloat = 348
     /// How far the whole block is lifted so the poster starts right under the status bar.
     static let topLift: CGFloat = 0
     /// How far the backdrop reaches above the page, behind the bars.
@@ -53,9 +58,15 @@ struct ReleaseDetailHeader: View {
                     image.resizable().scaledToFill().saturation(1.7)
                 } placeholder: { Color.clear }
                 .frame(maxWidth: .infinity)
-                .frame(height: Self.backdropHeight + Self.backdropExtension)
+                .frame(height: Self.backdropHeight + (extendsBackdrop ? Self.backdropExtension : 0))
                 .clipped()
-                .overlay { Color.black.opacity(0.78) }
+                .overlay { Color.black.opacity(0.82) }
+                // Android washes the header with two colors of the poster, one from each
+                // side («Студсовет»: red on the left, blue on the right).
+                .overlay {
+                    LinearGradient(colors: [(leftWash ?? .clear).opacity(0.25), (rightWash ?? .clear).opacity(0.25)],
+                                   startPoint: .leading, endPoint: .trailing)
+                }
                 .overlay(alignment: .bottom) {
                     // Dissolves the tint into the page background so the title block
                     // below starts on a seamless surface, with no visible edge.
@@ -74,6 +85,8 @@ struct ReleaseDetailHeader: View {
                 guard let url = release.posterURL,
                       let thumbnail = await ImageLoader.shared.image(for: url, pixelSize: 64) else { return }
                 accent = PosterColorExtractor.dominantAccent(of: thumbnail)
+                leftWash = PosterColorExtractor.dominantAccent(of: thumbnail, in: PosterColorExtractor.leftEdge)
+                rightWash = PosterColorExtractor.dominantAccent(of: thumbnail, in: PosterColorExtractor.rightEdge)
             }
             .task(id: release.ageRatingText) { renderAgeBadge() }
 

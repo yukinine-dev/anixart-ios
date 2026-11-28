@@ -57,6 +57,7 @@ targets:
         # wants digits and dots there) and out of MARKETING_VERSION (the release workflow
         # builds git tags from it). Hold at "11 beta 3" until told to change it.
         AnixartVersionLabel: 11 beta 3
+        NSPhotoLibraryAddUsageDescription: Нужно, чтобы сохранить выбранный кадр в Фото по кнопке «Загрузить».
         NSMicrophoneUsageDescription: Микрофон используется только по нажатию кнопки голосового поиска, чтобы ввести название аниме.
         NSSpeechRecognitionUsageDescription: Распознавание речи используется только по нажатию кнопки голосового поиска, чтобы ввести название аниме.
         # The storyboard and runtime loading view share LaunchMark/LaunchBackground.

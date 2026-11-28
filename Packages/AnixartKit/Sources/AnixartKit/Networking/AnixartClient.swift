@@ -195,6 +195,8 @@ public actor AnixartClient {
 
         var request = URLRequest(url: url)
         request.httpMethod = endpoint.method.rawValue
+        // A cached answer would make pull-to-refresh show yesterday's data.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         // Two switches for finding out why the server refuses writes (comments, votes)
         // from this client; both are off unless the viewer turns them on in
         // Настройки → Диагностика → Совместимость запросов.

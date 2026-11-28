@@ -9,9 +9,9 @@ struct RootView: View {
     @State private var homeNavigationRevision = 0
 
     enum Tab: Hashable, CaseIterable {
-        // Four root sections plus search (the beta moved Профиль behind the avatar); catalogue browsing
-        // belongs to Home/search/filter routes, never to an additional root tab.
-        case home, discover, bookmarks, feed, search
+        // Four root sections (the beta moved Профиль behind the avatar); search and catalogue
+        // browsing are opened from the top panel, never from an additional root tab.
+        case home, discover, bookmarks, feed
 
         var title: String {
             switch self {
@@ -19,7 +19,6 @@ struct RootView: View {
             case .discover: return "Обзор"
             case .bookmarks: return "Закладки"
             case .feed: return "Лента"
-            case .search: return "Поиск"
             }
         }
 
@@ -29,7 +28,6 @@ struct RootView: View {
             case .discover: return "safari"
             case .bookmarks: return "bookmark"
             case .feed: return "rectangle.topthird.inset.filled"
-            case .search: return "magnifyingglass"
             }
         }
     }
@@ -78,9 +76,7 @@ struct RootView: View {
         }
     }
 
-    /// The new Android bottom bar: four sections and a separate round search button.
-    /// iOS 18 and later draw the `.search` role as that detached button (and as part
-    /// of the floating glass bar on iOS 26); earlier systems get a plain fifth tab.
+    /// Four sections, which the system centres in the bar.
     @ViewBuilder
     private var tabs: some View {
         #if compiler(>=6.0)
@@ -90,7 +86,6 @@ struct RootView: View {
                 SwiftUI.Tab(value: Tab.discover) { tabContent(.discover) } label: { tabLabel(.discover) }
                 SwiftUI.Tab(value: Tab.bookmarks) { tabContent(.bookmarks) } label: { tabLabel(.bookmarks) }
                 SwiftUI.Tab(value: Tab.feed) { tabContent(.feed) } label: { tabLabel(.feed) }
-                SwiftUI.Tab(value: Tab.search, role: .search) { tabContent(.search) } label: { tabLabel(.search) }
             }
         } else {
             legacyTabs
@@ -139,7 +134,6 @@ struct RootView: View {
         case .discover: DiscoverView()
         case .bookmarks: BookmarksView()
         case .feed: FeedView()
-        case .search: NavigationStack { HomeSearchView() }
         }
     }
 }

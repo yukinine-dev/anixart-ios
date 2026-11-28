@@ -47,6 +47,9 @@ struct StatusMessageView: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity)
+        // A tap anywhere on the failure opens the help; «Повторить» keeps its own tap.
+        .contentShape(Rectangle())
+        .onTapGesture { showsInfo = true }
         .sheet(isPresented: $showsInfo) { ConnectionInfoSheet() }
     }
 
@@ -70,59 +73,46 @@ struct StatusMessageView: View {
     }
 }
 
-/// «Информация»: what the Android beta shows behind «Узнать подробнее» on a failed load.
-/// Copied from a screen capture of beta 3. The yellow «Сейчас проводятся технические
-/// работы» and red «Проблемы в работе приложения» cards appear there only when the
-/// server reports maintenance; where that comes from is not in the decompiled code, so
-/// they are not reproduced. Items 3 (reinstall from the site) and 4 (Google Play) and the
-/// «Альтернативное соединение» option have no iOS equivalent and are reworded or left out.
+/// «Информация»: the connection help behind a failed load, as a half-height popup.
+/// The maintenance cards Android adds on top come from a source that is not in the
+/// decompiled code, so they are not reproduced.
 @MainActor
 struct ConnectionInfoSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var showsUkraine = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Информация").font(.ax(.largeTitle)).padding(.bottom, 16)
+            Text("Информация").font(.ax(.title2, .semibold)).padding(.bottom, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Общие рекомендации").font(.ax(.title3, .semibold))
-                    Text("1. Проверьте стабильность интернет-соединения. Возможно, возникли неполадки у вашего интернет-провайдера.")
+                    Text("• Проверьте стабильность интернет-соединения. Возможно, возникли неполадки у вашего интернет-провайдера.")
                     Text(socialLine)
-                    Text("3. Попробуйте перезагрузить устройство или переустановить приложение.")
-                    Text("4. Воспользуйтесь VPN.")
-
-                    DisclosureGroup(isExpanded: $showsUkraine) {
-                        Text("Доступ к приложению ограничивается интернет-провайдерами на территории Украины. Если вы испытываете проблемы, воспользуйтесь VPN.")
-                            .padding(.top, 8)
-                    } label: {
-                        Text("Информация о доступности в Украине").font(.ax(.title3))
-                    }
-                    .padding(16)
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.3)))
-                    .padding(.top, 8)
+                    Text("• Попробуйте перезагрузить устройство или переустановить приложение с нашего сайта.")
                 }
-                .font(.ax(.title3))
+                .font(.ax(.body))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .tint(Theme.accent)
             }
             HStack {
                 Spacer()
-                Button("Закрыть") { dismiss() }.font(.ax(.title3, .medium)).padding(.top, 12)
+                Button("Закрыть") { dismiss() }.font(.ax(.body, .semibold)).padding(.top, 12)
             }
         }
         .padding(24)
-        .presentationDetents([.large])
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.popupBackground)
     }
 
     private var socialLine: AttributedString {
-        var text = AttributedString("2. Возможно, возникли неполадки с нашей стороны или проводятся технические работы. Проверьте информацию в наших социальных сетях ")
+        var text = AttributedString("• Возможно, возникли неполадки с нашей стороны или проводятся технические работы. Проверьте информацию в наших социальных сетях (")
         var telegram = AttributedString("Telegram")
         telegram.link = URL(string: "https://t.me/anixart_app")
         telegram.underlineStyle = .single
         var vk = AttributedString("ВКонтакте")
         vk.link = URL(string: "https://vk.com/anixart_app")
         vk.underlineStyle = .single
-        text += telegram + AttributedString(" и ") + vk
+        text += telegram + AttributedString(", ") + vk + AttributedString(").")
         return text
     }
 }
@@ -134,6 +124,8 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
     let paginator: Paginator<Item>
     var emptyTitle: String = "Пока ничего нет"
     var emptyMessage: String?
+    /// False draws nothing at all for an empty list.
+    var showsEmptyState = true
     @ViewBuilder var row: (Item) -> Row
 
     var body: some View {
@@ -147,7 +139,7 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
                 retry: { await paginator.retry() }
             )
         } else if paginator.items.isEmpty {
-            StatusMessageView(title: emptyTitle, message: emptyMessage)
+            if showsEmptyState { StatusMessageView(title: emptyTitle, message: emptyMessage) }
         } else {
             ForEach(paginator.items) { item in
                 row(item)

@@ -212,16 +212,7 @@ struct CommentComposerBar: View {
                     Button {
                         Task { await onSend() }
                     } label: {
-                        Group {
-                            if composer.isSending {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "arrow.up").font(.ax(.headline))
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .background(Color.primary.opacity(0.12), in: Circle())
-                        .foregroundStyle(.primary)
+                        CommentSendLabel(isSending: composer.isSending)
                     }
                     .buttonStyle(.plain)
                     .disabled(composer.isSending || composer.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -236,7 +227,8 @@ struct CommentComposerBar: View {
                     .padding(.vertical, 10)
             }
         }
-        .background(showsDivider ? AnyShapeStyle(.bar) : AnyShapeStyle(Color.clear))
+        .padding(.top, showsDivider ? 0 : 14)
+        .background(Theme.composerBackground)
     }
 }
 
@@ -275,7 +267,7 @@ struct CommentRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 20) {
             profileLink { Avatar(url: comment.authorAvatarURL, size: 44) }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -287,12 +279,8 @@ struct CommentRow: View {
                     if comment.profile?.isSponsor == true {
                         Image(systemName: "crown.fill").font(.ax(.subheadline)).foregroundStyle(Theme.sponsorGold)
                     }
-                    // Flat badges only; animated (non-zero type) ones are Lottie on Android.
-                    if let url = AnixartURL.image(comment.profile?.badgeUrl), (comment.profile?.badgeType ?? 0) == 0 {
-                        CachedAsyncImage(url: url, maxPixelSize: 66) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
-                            .frame(width: 22, height: 22)
-                            .accessibilityHidden(true)
-                    }
+                    CommentAuthorBadge(url: comment.profile?.badgeUrl, type: comment.profile?.badgeType,
+                                       name: comment.profile?.badgeName)
                     if let date = Format.commentDate(comment.postedAt) {
                         Text(date).font(.ax(.subheadline)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                     }
@@ -369,6 +357,7 @@ struct CommentRow: View {
                     }
                     .buttonStyle(.plain)
                     .frame(height: 28)
+                    .padding(.top, 14)
                     .disabled(onOpenReplies == nil)
                 }
             }
@@ -402,7 +391,7 @@ struct CommentRow: View {
                         path.move(to: CGPoint(x: 22, y: 8 + 44 + 4))
                         path.addLine(to: CGPoint(x: 22, y: endY - radius))
                         path.addQuadCurve(to: CGPoint(x: 22 + radius, y: endY), control: CGPoint(x: 22, y: endY))
-                        path.addLine(to: CGPoint(x: 50, y: endY))
+                        path.addLine(to: CGPoint(x: 54, y: endY))
                     }
                     .stroke(Color.primary.opacity(0.2), lineWidth: 2)
                 }
@@ -449,6 +438,23 @@ struct CommentRow: View {
         if CommentVote.positive.isSelected(currentVote: comment.vote) { return Theme.listColor(.watching) }
         if CommentVote.negative.isSelected(currentVote: comment.vote) { return Theme.newBadge }
         return (comment.voteCount ?? 0) > 0 ? Theme.listColor(.watching) : .secondary
+    }
+}
+
+/// The send button of both comment fields: a pale circle with a black arrow.
+struct CommentSendLabel: View {
+    let isSending: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Group {
+            if isSending { ProgressView().tint(.black) }
+            else { Image(systemName: "arrow.up").font(.ax(.headline)) }
+        }
+        .foregroundStyle(.black)
+        .frame(width: 44, height: 44)
+        .background(Color(white: 0.86), in: Circle())
+        .opacity(isEnabled || isSending ? 1 : 0.5)
     }
 }
 

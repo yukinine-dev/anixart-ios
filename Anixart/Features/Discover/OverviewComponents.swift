@@ -11,6 +11,7 @@ struct OverviewHeader: View {
     @Environment(AppEnvironment.self) private var env
     let onSettings: () -> Void
     var onSearch: (() -> Void)?
+    private static let iconSize: CGFloat = 21
 
     var body: some View {
         HStack(spacing: 4) {
@@ -23,26 +24,26 @@ struct OverviewHeader: View {
             if let onSearch {
                 Button(action: onSearch) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 22))
+                        .font(.system(size: Self.iconSize))
                         .foregroundStyle(.secondary)
-                        .frame(width: 48, height: 48)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Поиск")
             }
             Button(action: onSettings) {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 24))
+                    .font(.system(size: Self.iconSize))
                     .foregroundStyle(.secondary)
-                    .frame(width: 48, height: 48)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Настройки")
             NavigationLink { NotificationsView() } label: {
                 Image(systemName: "bell")
-                    .font(.system(size: 24))
+                    .font(.system(size: Self.iconSize))
                     .foregroundStyle(.secondary)
-                    .frame(width: 48, height: 48)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                     .overlay(alignment: .topTrailing) {
                         if env.session.unreadNotifications > 0 {
@@ -60,7 +61,7 @@ struct OverviewHeader: View {
 
     private var avatar: some View {
         NavigationLink { ProfileTabView() } label: {
-            Avatar(url: env.session.profile?.avatarURL, size: 44)
+            Avatar(url: env.session.profile?.avatarURL, size: 48)
                 .overlay(alignment: .bottomTrailing) {
                     // A temporarily banned account shows a red mark on its avatar.
                     if env.session.profile?.isBanned == true {

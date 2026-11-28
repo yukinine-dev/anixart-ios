@@ -13,13 +13,11 @@ struct ReleaseBadgesView: View {
         List {
             if viewer == env.session.viewerKey, let paginator {
                 PaginatedContent(paginator: paginator, emptyTitle: "Значков пока нет") { badge in
-                    HStack(spacing: 14) {
-                        CachedAsyncImage(url: AnixartURL.image(badge.imageSmallUrl ?? badge.badgeUrl), maxPixelSize: 160) { image in
+                    HStack(spacing: 10) {
+                        CachedAsyncImage(url: AnixartURL.image(badge.imageSmallUrl ?? badge.badgeUrl), maxPixelSize: 72) { image in
                             image.resizable().scaledToFit()
-                        } placeholder: {
-                            Circle().fill(.quaternary)
-                        }
-                        .frame(width: 56, height: 56)
+                        } placeholder: { Color.clear }
+                        .frame(width: 22, height: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(badge.name ?? "Значок").font(.ax(.headline))
                             if let text = badge.description, !text.isEmpty {

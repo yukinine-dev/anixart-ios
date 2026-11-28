@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var selection: HomeTab?
     @State private var isShowingSettings = false
     @State private var isShowingSearch = false
+    @State private var headerHidden = false
     @State private var isShowingTabSettings = false
     @State private var isShowingDefaultTab = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,7 +23,9 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header
+                if !headerHidden {
+                    header.transition(.move(edge: .top).combined(with: .opacity))
+                }
                 tabStrip.floatingStrip()
                 ContinueWatchingCard()
 
@@ -44,6 +47,7 @@ struct HomeView: View {
                     }
                 }
             }
+            .collapsesHeader($headerHidden)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) {
                 HomeSearchView()
@@ -64,7 +68,7 @@ struct HomeView: View {
     // MARK: - Header
 
     private var header: some View {
-        BrowsingHeader(onSettings: { isShowingSettings = true })
+        BrowsingHeader(onSettings: { isShowingSettings = true }, onSearch: { isShowingSearch = true })
     }
 
     // MARK: - Tabs

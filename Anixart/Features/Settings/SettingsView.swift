@@ -40,21 +40,21 @@ struct SettingsView: View {
     private var appRows: [SettingsRowModel] {
         [
             SettingsRowModel(icon: "bell.fill", title: "Уведомления", subtitle: "Новые серии и релизы, записи, комментарии",
-                             kind: .destination(AnyView(ProfileNotificationPreferencesView(account: env.session.accountKey)))),
+                             kind: .destination({ AnyView(ProfileNotificationPreferencesView(account: env.session.accountKey)) })),
             SettingsRowModel(icon: "tray.fill", title: "Все уведомления", subtitle: "Список полученных уведомлений",
-                             kind: .destination(AnyView(NotificationsView()))),
+                             kind: .destination({ AnyView(NotificationsView()) })),
             SettingsRowModel(icon: "play.fill", title: "Воспроизведение", subtitle: "Видеоплеер, качество, автовоспроизведение",
-                             kind: .destination(AnyView(DevicePlaybackSettingsView()))),
+                             kind: .destination({ AnyView(DevicePlaybackSettingsView()) })),
             SettingsRowModel(icon: "arrow.down.to.line", title: "Загрузки", subtitle: "Качество, сеть, скачанные серии",
-                             kind: .destination(AnyView(DownloadsView()))),
+                             kind: .destination({ AnyView(DownloadsView()) })),
             SettingsRowModel(icon: "paintpalette.fill", title: "Внешний вид", subtitle: "Тема, цвета, шрифт, вкладки по умолчанию",
-                             kind: .destination(AnyView(DeviceAppearanceSettingsView()))),
+                             kind: .destination({ AnyView(DeviceAppearanceSettingsView()) })),
             SettingsRowModel(icon: "internaldrive.fill", title: "Данные и память", subtitle: "Кэш изображений и его очистка",
-                             kind: .destination(AnyView(DeviceDataSettingsView()))),
+                             kind: .destination({ AnyView(DeviceDataSettingsView()) })),
             SettingsRowModel(icon: "waveform", title: "Вибро-отклик", subtitle: "Сила и события, которые откликаются",
-                             kind: .destination(AnyView(DeviceHapticsSettingsView()))),
+                             kind: .destination({ AnyView(DeviceHapticsSettingsView()) })),
             SettingsRowModel(icon: "ellipsis", title: "Дополнительно", subtitle: "Продолжить просмотр, экономия ресурсов",
-                             kind: .destination(AnyView(DeviceAdditionalSettingsView())))
+                             kind: .destination({ AnyView(DeviceAdditionalSettingsView()) }))
         ]
     }
 
@@ -77,9 +77,9 @@ struct SettingsView: View {
     private var diagnosticsRows: [SettingsRowModel] {
         [
             SettingsRowModel(icon: "stethoscope", title: "Проверить Kodik", subtitle: "Что отдаёт страница плеера на этом устройстве",
-                             kind: .destination(AnyView(KodikDiagnosticsView()))),
+                             kind: .destination({ AnyView(KodikDiagnosticsView()) })),
             SettingsRowModel(icon: "arrow.left.arrow.right", title: "Совместимость запросов", subtitle: "Переключатели для поиска причины отказов сервера",
-                             kind: .destination(AnyView(RequestCompatibilityView())))
+                             kind: .destination({ AnyView(RequestCompatibilityView()) }))
         ]
     }
 

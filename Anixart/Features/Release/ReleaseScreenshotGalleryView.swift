@@ -1,8 +1,8 @@
+import Photos
 import SwiftUI
 
-/// Native paging and explicit controls; no custom zoom/dismiss animation or
-/// image-sized transition. Reduce Motion uses a stationary page with the same
-/// buttons and VoiceOver adjustment instead of a spatial paging transition.
+/// Frames full screen: swipe sideways to page, up or down to close, pinch or double
+/// tap to zoom. Reduce Motion shows one stationary page with VoiceOver adjustment.
 @MainActor
 struct ReleaseScreenshotGalleryView: View {
     @Environment(AppEnvironment.self) private var env
@@ -14,6 +14,9 @@ struct ReleaseScreenshotGalleryView: View {
     @State private var model: ReleaseScreenshotGalleryModel?
     /// The page the pager rests on; follows the finger and, animated, the arrow buttons.
     @State private var position: Int?
+    @State private var dragOffset: CGFloat = 0
+    @State private var isSaving = false
+    @State private var saveMessage: String?
 
     init(presentation: ReleaseScreenshotPresentation) {
         self.presentation = presentation
@@ -54,11 +57,15 @@ struct ReleaseScreenshotGalleryView: View {
                 else { model?.suspend() }
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .offset(y: dragOffset)
+        .background(Color.black.opacity(1 - min(0.6, abs(dragOffset) / 500)).ignoresSafeArea())
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .safeAreaInset(edge: .top) { header }
-        .safeAreaInset(edge: .bottom) { controls }
+        .presentationBackground(.clear)
+        .safeAreaInset(edge: .top) { header.opacity(dragOffset == 0 ? 1 : 0) }
+        .alert("Кадры", isPresented: Binding(get: { saveMessage != nil }, set: { if !$0 { saveMessage = nil } })) {
+            Button("Понятно", role: .cancel) { }
+        } message: { Text(saveMessage ?? "") }
         .onDisappear { model?.invalidate() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model?.suspend() } }
         .onChange(of: env.session.viewerKey) { _, current in
@@ -67,43 +74,60 @@ struct ReleaseScreenshotGalleryView: View {
         .transaction { if reduceMotion { $0.disablesAnimations = true } }
     }
 
+    /// Close on the left; the counter and «Загрузить» on the right. Nothing sits over
+    /// the frame itself and there is no bottom bar.
     private var header: some View {
-        HStack {
-            Text(presentation.title).font(.ax(.headline))
-            Spacer()
-            if let model, let image = model.images[model.selectedIndex] {
-                ShareLink(item: Image(uiImage: image), preview: SharePreview(presentation.title, image: Image(uiImage: image))) {
-                    Image(systemName: "square.and.arrow.up").font(.ax(.headline)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Поделиться или сохранить")
-            }
-            Button { model?.invalidate(); dismiss() } label: {
+        HStack(spacing: 8) {
+            Button { close() } label: {
                 Image(systemName: "xmark").font(.ax(.headline)).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Закрыть кадры")
+            Spacer()
+            if !presentation.urls.isEmpty {
+                let current = (model?.selectedIndex ?? presentation.initialIndex) + 1
+                Text("\(current) из \(presentation.urls.count)")
+                    .font(.ax(.subheadline, .medium)).monospacedDigit()
+            }
+            Button { Task { await save() } } label: {
+                Group {
+                    if isSaving { ProgressView().tint(.white) }
+                    else { Image(systemName: "arrow.down.to.line").font(.ax(.headline)) }
+                }
+                .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Загрузить")
+            .disabled(isSaving || model == nil)
         }
-        .padding(.horizontal)
-        .background(.black.opacity(0.8))
+        .padding(.horizontal, 8)
     }
 
-    private var controls: some View {
-        HStack(spacing: 24) {
-            Button { if let model { model.select(model.selectedIndex - 1) } } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Предыдущий кадр").disabled(model?.canGoBack != true)
-            Text(model?.positionText ?? "")
-                .font(.ax(.subheadline, .medium)).monospacedDigit()
-                .accessibilityLabel("Кадр \(presentation.urls.isEmpty ? 0 : (model?.selectedIndex ?? 0) + 1) из \(presentation.urls.count)")
-            Button { if let model { model.select(model.selectedIndex + 1) } } label: {
-                Image(systemName: "chevron.right").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Следующий кадр").disabled(model?.canGoForward != true)
+    private func close() {
+        model?.invalidate()
+        dismiss()
+    }
+
+    /// Saves the file as the server sent it, not the downsampled copy on screen.
+    private func save() async {
+        guard !isSaving, let model, model.urls.indices.contains(model.selectedIndex) else { return }
+        isSaving = true
+        defer { isSaving = false }
+        guard let data = await ImageLoader.shared.data(for: model.urls[model.selectedIndex]) else {
+            saveMessage = "Не удалось загрузить кадр."
+            return
         }
-        .font(.ax(.headline))
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
-        .background(.black.opacity(0.8))
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            saveMessage = "Нет доступа к Фото. Разрешите добавление в настройках iOS."
+            return
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            saveMessage = "Кадр сохранён в Фото."
+        } catch {
+            saveMessage = "Не удалось сохранить: \(error.localizedDescription)"
+        }
     }
 
     /// A paging scroll view, one frame per screen with a gap between frames. A page-style
@@ -142,8 +166,11 @@ struct ReleaseScreenshotGalleryView: View {
     private func page(_ index: Int, model: ReleaseScreenshotGalleryModel) -> some View {
         Group {
             if let image = model.images[index] {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .pinchToZoom()
+                ZoomableFrameView(image: image, onDrag: { distance in
+                    if distance == 0 {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { dragOffset = 0 }
+                    } else { dragOffset = distance }
+                }, onDismiss: { close() })
                     .accessibilityLabel("Кадр \(index + 1) из \(model.urls.count)")
             } else if case .some(.failed(let problem)) = model.pageStates[index] {
                 VStack(spacing: 16) {

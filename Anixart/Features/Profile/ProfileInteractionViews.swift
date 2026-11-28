@@ -8,6 +8,8 @@ struct ProfileReportPresentation: Identifiable {
     let entityID: Int
     let title: String
     let account: ProfileAccountKey
+    /// Only an episode report sends the object itself.
+    var episode: Episode? = nil
 }
 
 @MainActor
@@ -82,9 +84,14 @@ struct ProfileReportView: View {
         errorMessage = nil
         defer { isSending = false }
         do {
-            try await env.session.sendConfirmedAccountRequest(ReportEndpoints.send(to: target.kind, request: .init(
-                entityID: target.entityID, reasonID: reasonID, message: message
-            )), for: target.account)
+            let endpoint: Endpoint<StatusResponse>
+            if let episode = target.episode {
+                endpoint = ReportEndpoints.send(episode: .init(episode: episode, reasonID: reasonID, message: message))
+            } else {
+                endpoint = ReportEndpoints.send(to: target.kind, request: .init(
+                    entityID: target.entityID, reasonID: reasonID, message: message))
+            }
+            try await env.session.sendConfirmedAccountRequest(endpoint, for: target.account)
             if env.session.accountKey == target.account { dismiss() }
         } catch {
             if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }

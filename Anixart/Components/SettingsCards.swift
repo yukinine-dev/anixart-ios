@@ -4,12 +4,14 @@ import SwiftUI
 /// a round tinted icon, a title and a quieter line under it.
 struct SettingsRowModel: Identifiable {
     enum Kind {
-        case destination(AnyView)
+        case destination(() -> AnyView)
         case url(URL)
         case action(() -> Void)
     }
 
-    let id = UUID()
+    /// Stable across redraws. A fresh `UUID()` here rebuilt every row, and every pushed
+    /// screen with it, on each pass of the settings body.
+    var id: String { title }
     var icon: String
     var title: String
     var subtitle: String?
@@ -41,7 +43,7 @@ struct SettingsGroup: View {
     private func rowView(_ row: SettingsRowModel) -> some View {
         switch row.kind {
         case .destination(let destination):
-            NavigationLink { destination } label: { SettingsRowLabel(row: row, showsChevron: true) }
+            NavigationLink { SettingsDestination(build: destination) } label: { SettingsRowLabel(row: row, showsChevron: true) }
                 .buttonStyle(.plain)
         case .url(let url):
             Link(destination: url) { SettingsRowLabel(row: row, showsChevron: false) }
@@ -51,6 +53,12 @@ struct SettingsGroup: View {
                 .buttonStyle(.plain)
         }
     }
+}
+
+/// Defers building a settings screen until it is pushed.
+private struct SettingsDestination: View {
+    let build: () -> AnyView
+    var body: some View { build() }
 }
 
 private struct SettingsRowLabel: View {

@@ -293,6 +293,12 @@ struct EpisodeListView: View {
     @Namespace private var sourceHighlight
     @State private var sourceMotion = SelectionMotionIntent<Int>()
     @State private var sourceSelectionTask: Task<Void, Never>?
+    /// What the last download or hint command has to say; shown as an alert, so a
+    /// command never looks like it did nothing.
+    @State private var notice: EpisodeNotice?
+    @State private var showsDownloads = false
+    @State private var isPreparingDownload = false
+    @State private var report: ProfileReportPresentation?
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
@@ -370,14 +376,13 @@ struct EpisodeListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        if let model { EpisodeDownloadCenter.shared.enqueue(release: release, episodes: model.episodes) }
+                        requestDownload(model?.episodes ?? [], empty: "Список серий ещё не загрузился.")
                     } label: {
                         Label("Скачать все серии", systemImage: "arrow.down.circle")
                     }
                     Button {
-                        if let model {
-                            EpisodeDownloadCenter.shared.enqueue(release: release, episodes: model.episodes.filter { $0.isWatched != true })
-                        }
+                        requestDownload((model?.episodes ?? []).filter { $0.isWatched != true },
+                                        empty: "Непросмотренных серий нет.")
                     } label: {
                         Label("Скачать непросмотренные", systemImage: "arrow.down.circle.dotted")
                     }
@@ -395,6 +400,8 @@ struct EpisodeListView: View {
                     Divider()
                     Button {
                         isHintVisible = true
+                        // The card sits at the top of the list and may be off screen.
+                        notice = EpisodeNotice(title: "Подсказка", message: Self.hintText)
                     } label: {
                         Label("Показать подсказку", systemImage: "info.circle")
                     }
@@ -423,6 +430,49 @@ struct EpisodeListView: View {
             model?.invalidate()
         }
         .onDisappear { sourceMotion.reset() }
+        .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }),
+               presenting: notice) { current in
+            if current.offersDownloads { Button("Открыть загрузки") { showsDownloads = true } }
+            Button("Понятно", role: .cancel) { }
+        } message: { current in Text(current.message) }
+        .navigationDestination(isPresented: $showsDownloads) { DownloadsView() }
+        .sheet(item: $report) { ProfileReportView(target: $0) }
+    }
+
+    private static let hintText = "Если серия не запускается ни через какой видеоплеер, попробуйте сменить источник, "
+        + "если это доступно. Любая реклама в видео к приложению отношения не имеет."
+
+    /// Only a direct stream can be saved, so the first episode is resolved before
+    /// anything is queued; otherwise every download would fail out of sight.
+    private func requestDownload(_ episodes: [Episode], empty: String) {
+        guard !isPreparingDownload else { return }
+        let wanted = episodes.filter { ($0.position ?? 0) > 0 }
+        guard let first = wanted.first else {
+            notice = EpisodeNotice(title: "Загрузки", message: empty)
+            return
+        }
+        isPreparingDownload = true
+        Task {
+            defer { isPreparingDownload = false }
+            let target = await PlaybackResolver.shared.target(for: first)
+            guard !target.variants.isEmpty else {
+                notice = EpisodeNotice(title: "Скачать нельзя",
+                                       message: "Этот источник не отдаёт прямую ссылку на видео. Выберите источник со значком ▶ рядом с названием: скачать можно только то, что открывается во встроенном плеере.")
+                return
+            }
+            let added = EpisodeDownloadCenter.shared.enqueue(release: release, episodes: wanted)
+            notice = EpisodeNotice(title: "Загрузки",
+                                   message: added > 0 ? "Добавлено серий: \(added)." : "Эти серии уже есть в загрузках.",
+                                   offersDownloads: true)
+        }
+    }
+
+    private func reportEpisode(_ episode: Episode) {
+        guard viewer == env.session.viewerKey else { return }
+        guard let account = viewer?.account else { env.session.isPresentingAuth = true; return }
+        report = ProfileReportPresentation(kind: .episode, entityID: episode.id,
+                                           title: "\(release.displayTitle), \(episode.displayName)",
+                                           account: account, episode: episode)
     }
 
     @ViewBuilder
@@ -523,8 +573,7 @@ struct EpisodeListView: View {
 
     private var hint: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("Если серия не запускается ни через какой видеоплеер, попробуйте сменить источник, "
-                 + "если это доступно. Любая реклама в видео к приложению отношения не имеет.")
+            Text(Self.hintText)
                 .font(.ax(.subheadline))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -542,8 +591,36 @@ struct EpisodeListView: View {
         .listRowSeparator(.hidden)
     }
 
+    /// The download control of one row: an arrow, the progress, or a filled tick.
+    private func downloadButton(_ episode: Episode) -> some View {
+        let record = EpisodeDownloadCenter.shared.record(releaseID: release.id, episodeNumber: episode.position ?? 0)
+        return Button {
+            if record == nil || record?.state == .failed {
+                requestDownload([episode], empty: "У этой серии нет номера, скачать её нельзя.")
+            } else {
+                showsDownloads = true
+            }
+        } label: {
+            Group {
+                switch record?.state {
+                case .downloading?: ProgressView(value: record?.progress ?? 0).progressViewStyle(.circular)
+                case .queued?: Image(systemName: "clock")
+                case .finished?: Image(systemName: "arrow.down.circle.fill")
+                case .failed?: Image(systemName: "exclamationmark.circle")
+                case nil: Image(systemName: "arrow.down.circle")
+                }
+            }
+            .font(.ax(.title3))
+            .foregroundStyle(record?.state == .finished ? Theme.accent : Color.secondary)
+            .frame(width: 36, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(record?.state == .finished ? "Серия скачана" : "Загрузить")
+    }
+
     private func episodeRow(_ episode: Episode, model: EpisodePickerViewModel) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 4) {
             Button {
                 launcher?.open(episode)
             } label: {
@@ -577,40 +654,52 @@ struct EpisodeListView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    if episode.isWatched == true {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
-                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
+            // Watched first, set apart from the download and the menu.
+            Button {
+                Task { await model.markWatched(episode, watched: !(episode.isWatched ?? false)) }
+            } label: {
+                Image(systemName: episode.isWatched == true ? "checkmark.circle.fill" : "checkmark.circle")
+                    .font(.ax(.title3))
+                    .foregroundStyle(episode.isWatched == true ? Theme.accent : Color.secondary)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(episode.isWatched == true ? "Снять пометку «Просмотрено»" : "Отметить просмотренной")
+            .padding(.trailing, 12)
+
+            downloadButton(episode)
+
             // The Android row keeps a per-episode overflow next to it.
             Menu {
-                Button {
-                    launcher?.open(episode)
-                } label: {
-                    Label("Воспроизвести", systemImage: "play")
-                }
                 Button {
                     Task { await model.markWatched(episode, watched: !(episode.isWatched ?? false)) }
                 } label: {
                     Label(
-                        episode.isWatched == true ? "Отметить непросмотренной" : "Отметить просмотренной",
+                        episode.isWatched == true ? "Снять пометку «Просмотрено»" : "Отметить просмотренной",
                         systemImage: episode.isWatched == true ? "xmark.circle" : "checkmark.circle"
                     )
                 }
-                if let url = episode.playbackURL {
-                    ShareLink(item: url) {
-                        Label("Поделиться ссылкой", systemImage: "square.and.arrow.up")
-                    }
+                Button {
+                    requestDownload([episode], empty: "У этой серии нет номера, скачать её нельзя.")
+                } label: {
+                    Label("Скачать", systemImage: "arrow.down.circle")
+                }
+                Button(role: .destructive) { reportEpisode(episode) } label: {
+                    Label("Пожаловаться", systemImage: "info.circle")
                 }
             } label: {
                 Image(systemName: "ellipsis")
                     .foregroundStyle(.secondary)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 30, height: 44)
                     .contentShape(Rectangle())
             }
+            .menuOrder(.fixed)
         }
         .swipeActions(edge: .trailing) {
             Button {
@@ -624,4 +713,11 @@ struct EpisodeListView: View {
             .tint(Theme.accent)
         }
     }
+}
+
+private struct EpisodeNotice: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    var offersDownloads = false
 }
