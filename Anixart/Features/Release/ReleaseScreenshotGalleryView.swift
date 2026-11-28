@@ -58,7 +58,7 @@ struct ReleaseScreenshotGalleryView: View {
             }
         }
         .offset(y: dragOffset)
-        .background(Color.black.opacity(1 - min(0.6, abs(dragOffset) / 500)).ignoresSafeArea())
+        .background(Color.black.opacity(backdropOpacity).ignoresSafeArea())
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .presentationBackground(.clear)
@@ -72,6 +72,12 @@ struct ReleaseScreenshotGalleryView: View {
             if presentation.viewer != current { model?.invalidate(); dismiss() }
         }
         .transaction { if reduceMotion { $0.disablesAnimations = true } }
+    }
+
+    /// The black behind the frame thins out while it is dragged away.
+    private var backdropOpacity: Double {
+        let progress = Double(abs(dragOffset)) / 500
+        return 1 - min(0.6, progress)
     }
 
     /// Close on the left; the counter and «Загрузить» on the right. Nothing sits over
