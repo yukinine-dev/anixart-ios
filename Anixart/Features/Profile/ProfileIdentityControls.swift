@@ -60,11 +60,7 @@ struct ProfileContactButton: View {
     let profile: Profile
     let viewer: ProfileViewerKey?
     @Binding var infoPresentation: ProfileInfoPresentation?
-    /// Set on the viewer's own profile, where the same popup edits the links.
-    var editAccount: ProfileAccountKey? = nil
-    var isOwn = false
     @State private var copiedDiscord = false
-    @State private var showsEditor = false
 
     private var contacts: [(name: String, icon: String, value: String)] { ProfileSocialService.contacts(of: profile) }
 
@@ -85,13 +81,10 @@ struct ProfileContactButton: View {
         .disabled(viewer != env.session.viewerKey)
         .profileInfoPresentation($infoPresentation, source: .contacts, title: "Контакты") {
             VStack(alignment: .leading, spacing: 10) {
-                if !isOwn {
-                    Text("Связаться с \(profile.displayLogin)").font(.ax(.headline))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text("Связаться с \(profile.displayLogin)").font(.ax(.headline))
+                    .fixedSize(horizontal: false, vertical: true)
                 if contacts.isEmpty {
-                    Text(profile.isSocialHidden == true ? "Пользователь скрыл публичные контакты."
-                         : (isOwn ? "Вы не указали публичные контакты." : "Пользователь не указал публичные контакты."))
+                    Text(profile.isSocialHidden == true ? "Пользователь скрыл публичные контакты." : "Пользователь не указал публичные контакты.")
                         .font(.ax(.subheadline)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -111,21 +104,8 @@ struct ProfileContactButton: View {
                     }
                 }
                 if copiedDiscord { Text("Имя Discord скопировано").font(.ax(.caption)).foregroundStyle(.secondary) }
-                if isOwn, editAccount != nil {
-                    Button {
-                        infoPresentation = nil
-                        showsEditor = true
-                    } label: {
-                        contactRow("Изменить социальные сети", value: nil) {
-                            Image(systemName: "plus").font(.ax(.headline)).frame(width: 28, height: 28)
-                        }
-                    }.buttonStyle(.plain)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .navigationDestination(isPresented: $showsEditor) {
-            ProfileSocialEditorView(profileID: profile.id, account: editAccount)
         }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { infoPresentation = nil; copiedDiscord = false } }
     }

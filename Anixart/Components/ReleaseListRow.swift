@@ -17,11 +17,8 @@ struct ReleaseListRow: View {
     var showsDailyDiscussion = false
     var showsWatchHistory = false
     var onOverflow: (() -> Void)?
-    @Environment(\.appThemePalette) private var palette
 
     private var posterWidth: CGFloat { 104 }
-    /// The theme accent, darkened so white lettering stays readable on a pale one.
-    private var plateColor: Color { palette.accent.mixed(with: ThemeRGB(0x000000), amount: 0.5).color }
 
     /// The «Анонс» word and the «скоро» chip belong to the Главная card rows only.
     private var showsAnnouncementMark: Bool { style == .card && !showsSeasonAndCategory }
@@ -42,15 +39,16 @@ struct ReleaseListRow: View {
                           aspectRatio: 2.0 / 3.0)
                 .overlay(alignment: .bottom) {
                     if style == .plain, let status = release.listStatus {
-                        // Half under the poster's edge, so it covers little of the picture.
-                        Text(status.title)
-                            .font(.ax(.caption2, .semibold))
+                        // Android: the list's own colour, see-through, white lowercase text,
+                        // most of the poster wide and reaching a little below its edge.
+                        Text(status.title.lowercased())
+                            .font(.ax(.caption, .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(plateColor.opacity(0.85), in: Capsule())
+                            .frame(width: posterWidth * 0.88)
+                            .padding(.vertical, 3)
+                            .background(Theme.listColor(status).opacity(0.85), in: Capsule())
                             .offset(y: 9)
                     }
                 }

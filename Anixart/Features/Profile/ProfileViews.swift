@@ -8,19 +8,28 @@ struct ProfileTabView: View {
     @Environment(AppEnvironment.self) private var env
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let profileID = env.session.currentProfileID {
-                    ProfileView(profileID: profileID, isOwnProfile: true)
-                } else if env.session.state == .loading {
-                    ProgressView()
-                } else {
-                    SignInPromptView(message: "Войдите, чтобы вести списки, оценивать и комментировать.")
-                        .navigationTitle("Профиль")
-                }
+        NavigationStack { OwnProfileContent() }
+            .id(env.session.currentProfileID)
+    }
+}
+
+/// The same page without a stack of its own, for pushing from the top panel, so the
+/// back button leads to where the viewer came from.
+@MainActor
+struct OwnProfileContent: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        Group {
+            if let profileID = env.session.currentProfileID {
+                ProfileView(profileID: profileID, isOwnProfile: true)
+            } else if env.session.state == .loading {
+                ProgressView()
+            } else {
+                SignInPromptView(message: "Войдите, чтобы вести списки, оценивать и комментировать.")
+                    .navigationTitle("Профиль")
             }
         }
-        .id(env.session.currentProfileID)
     }
 }
 
@@ -36,7 +45,6 @@ struct ProfileView: View {
 
     @State private var model = ProfileViewModel()
     @State private var installedBadge = ProfileInstalledBadgeModel()
-    @State private var isShowingSettings = false
     @State private var isShowingSearch = false
     @State private var searchViewer: ProfileViewerKey?
     @State private var isShowingLoginHistory = false
@@ -139,20 +147,16 @@ struct ProfileView: View {
                 )
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if ownsProfile { searchHeader }
-        }
-        .toolbar(ownsProfile ? .hidden : .visible, for: .navigationBar)
+        // As on Android, every profile has only «назад» and a search button on top.
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            if !ownsProfile {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        searchViewer = model.viewerKey
-                        isShowingSearch = true
-                    } label: { Image(systemName: "magnifyingglass") }
-                    .accessibilityLabel("Поиск пользователей")
-                    .disabled(!hasCurrentViewer)
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    searchViewer = model.viewerKey
+                    isShowingSearch = true
+                } label: { Image(systemName: "magnifyingglass") }
+                .accessibilityLabel("Поиск пользователей")
+                .disabled(!hasCurrentViewer)
             }
         }
         // The header colours run under the bar, which stays clear and untitled as on Android.
@@ -188,7 +192,6 @@ struct ProfileView: View {
         .navigationDestination(isPresented: $isShowingLoginHistory) {
             ProfileLoginHistoryView(profileID: profileID, viewer: loginHistoryViewer)
         }
-        .popupSheet(isPresented: $isShowingSettings) { SettingsView() }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .popupSheet(item: $installedBadge.detail) { presentation in
             installedBadge.sheet(for: presentation)
@@ -234,66 +237,13 @@ struct ProfileView: View {
 
     // MARK: - Header
 
-    private var searchHeader: some View {
-        GlassGroup(spacing: 12) {
-            HStack(spacing: 12) {
-                Button {
-                    searchViewer = model.viewerKey
-                    isShowingSearch = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                        Text("Поиск пользователей")
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .glassPill()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Поиск пользователей")
-                .disabled(!hasCurrentViewer)
-
-                Button {
-                    isShowingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.ax(.title3))
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Настройки приложения")
-
-                NavigationLink {
-                    NotificationsView()
-                } label: {
-                    Image(systemName: "bell")
-                        .font(.ax(.title3))
-                        .foregroundStyle(.secondary)
-                        .overlay(alignment: .topTrailing) {
-                            if env.session.unreadNotifications > 0 {
-                                Circle()
-                                    .fill(Theme.accent)
-                                    .frame(width: 8, height: 8)
-                                    .offset(x: 3, y: -2)
-                            }
-                        }
-                }
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
     // MARK: - Identity
 
     /// Beta 3: a coloured header (the cover, or else the avatar's own colours) with a
     /// rounded page-coloured sheet over its lower edge and the avatar straddling it.
     private func identity(_ profile: Profile) -> some View {
         VStack(spacing: 0) {
-            ProfileHeaderBackdrop(coverURL: coverURL, avatarURL: profile.avatarURL,
-                                  extendsUnderBar: !ownsProfile)
+            ProfileHeaderBackdrop(coverURL: coverURL, avatarURL: profile.avatarURL, extendsUnderBar: true)
             VStack(spacing: 8) {
             ProfileAvatarControl(profile: profile, isOwnProfile: ownsProfile) { command in
                 performAvatarCommand(command, profile: profile)
@@ -320,7 +270,7 @@ struct ProfileView: View {
                 if let badge = profile.selectedBadge {
                     Button {
                         installedBadge.open(profile: profile, viewer: model.viewerKey, currentViewer: env.session.viewerKey)
-                    } label: { ProfileBadgeImage(badge: badge, size: 24) }
+                    } label: { ProfileBadgeImage(badge: badge, size: 22) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Открыть установленный значок")
                     .disabled(!hasCurrentViewer)
@@ -339,32 +289,38 @@ struct ProfileView: View {
                                            onOwnInfo: { identityInfo = nil; showsReputation = true })
                     Text("•").foregroundStyle(.secondary)
                 }
-                Button { showsRegistration.toggle() } label: {
-                    HStack(spacing: 4) {
-                        Text(showsRegistration ? "на проекте с \(registered(profile) ?? "—")"
-                             : (profile.isOnline == true ? "в сети" : "не в сети"))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: "chevron.right").font(.ax(.caption2))
-                    }.font(.ax(.subheadline)).foregroundStyle(.secondary)
-                }.buttonStyle(.plain)
+                if ownsProfile {
+                    Text("на проекте с \(registered(profile) ?? "—")")
+                        .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                } else {
+                    Button { showsRegistration.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Text(showsRegistration ? "на проекте с \(registered(profile) ?? "—")" : onlineText(profile))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: "chevron.right").font(.ax(.caption2))
+                        }.font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    }.buttonStyle(.plain)
+                }
             }
             .padding(.top, 2)
             .padding(.horizontal, 20)
 
-            // Android shows no friends block for someone without friends.
-            if profile.isCountsHidden != true, ownsProfile || (profile.friendCount ?? 0) > 0 {
-                friendsRow(profile)
-            }
-
+            // The status line, then the friends, in the Android order.
             if let status = profile.status, !status.isEmpty {
                 Button { if ownsProfile { showsStatusEditor = true } } label: { Text(status) }
                     .buttonStyle(.plain)
                     .disabled(!ownsProfile)
                     .lineLimit(3)
                     .font(.ax(.body))
-                    .foregroundStyle(.primary.opacity(0.75))
+                    .foregroundStyle(.primary.opacity(0.85))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
+                    .padding(.top, 4)
+            }
+
+            // Android shows no friends block for someone without friends.
+            if profile.isCountsHidden != true, ownsProfile || (profile.friendCount ?? 0) > 0 {
+                friendsRow(profile)
             }
             }
             .frame(maxWidth: .infinity)
@@ -386,6 +342,13 @@ struct ProfileView: View {
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal)
             .padding(.bottom, 14)
+    }
+
+    /// «в сети», or when the viewer was last there.
+    private func onlineText(_ profile: Profile) -> String {
+        if profile.isOnline == true { return "в сети" }
+        guard let seen = Format.commentDate(profile.lastActivityDate) else { return "не в сети" }
+        return "был(а) в сети \(seen)"
     }
 
     private func performAvatarCommand(_ command: ProfileAvatarCommand, profile: Profile) {
@@ -413,11 +376,12 @@ struct ProfileView: View {
                     NavigationLink {
                         ProfileEditorView(profileID: profileID, account: model.viewerAccount)
                     } label: {
-                        Text("Редактировать")
+                        Label("Редактировать профиль", systemImage: "pencil")
                             .font(.ax(.headline))
-                            .foregroundStyle(palette.background.color)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(Capsule().fill(Color.primary.opacity(0.88)))
+                            .background(Capsule().fill(Color.primary.opacity(0.1)))
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
@@ -438,8 +402,10 @@ struct ProfileView: View {
                     .disabled(isChangingRelationship || isLoading || !hasCurrentViewer)
                 }
 
-                ProfileContactButton(profile: profile, viewer: model.viewerKey, infoPresentation: $identityInfo,
-                                     editAccount: ownsProfile ? model.viewerAccount : nil, isOwn: ownsProfile)
+                // On the viewer's own page the networks are edited in «Редактировать профиль».
+                if !ownsProfile {
+                    ProfileContactButton(profile: profile, viewer: model.viewerKey, infoPresentation: $identityInfo)
+                }
 
                 Menu {
                     Button {
@@ -586,11 +552,14 @@ struct ProfileView: View {
                         Label("Изменить порядок", systemImage: "arrow.up.arrow.down")
                     }
                 } label: {
-                    Image(systemName: "gearshape")
-                        .font(.ax(.title3))
-                        .frame(width: 48, height: 44)
+                    Image(systemName: "pencil")
+                        .font(.ax(.subheadline, .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(Color.primary.opacity(0.1), in: Circle())
+                        .padding(.trailing, 12)
+                        .padding(.leading, 4)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
                 .accessibilityLabel("Настройки секций профиля")
                 .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
             }
@@ -614,7 +583,7 @@ struct ProfileView: View {
                 VStack(spacing: 8) {
                     ProfileStatisticsSection(profile: profile, profileID: profileID, viewer: model.viewerKey)
                     ProfileActivitySection(profile: profile, viewer: model.viewerKey)
-                    ProfileAllListsCard(profile: profile, viewer: model.viewerKey)
+                    ProfileAllListsButton(profile: profile, viewer: model.viewerKey)
                 }
             }
         case .votes:
@@ -740,6 +709,8 @@ struct ProfileStatisticsSection: View {
     let profileID: Int
     let viewer: ProfileViewerKey?
     @AppStorage(ProfileWatchTimeFormat.storageKey) private var watchTimeFormat = ProfileWatchTimeFormat.daysAndHours.rawValue
+    @Environment(AppEnvironment.self) private var env
+    @State private var showsHelp = false
 
     private var slices: [(status: ProfileListStatus, count: Int)] {
         ProfileListStatus.allCases.map { ($0, profile.listCount(for: $0)) }
@@ -756,6 +727,14 @@ struct ProfileStatisticsSection: View {
                     Text("В списках").font(.ax(.title3, .semibold))
                     Spacer()
                     Text(Format.count(slices.reduce(0) { $0 + $1.count })).font(.ax(.title3)).foregroundStyle(.secondary)
+                    // The ⓘ is on the viewer's own page only.
+                    if env.session.currentProfileID == profileID {
+                        Button { showsHelp = true } label: {
+                            Image(systemName: "info.circle").font(.ax(.title3)).foregroundStyle(.secondary)
+                                .frame(width: 32, height: 28).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Как работает статистика")
+                    }
                 }
                 GeometryReader { geometry in
                     let visible = slices.filter { $0.count * 100 >= total }
@@ -795,11 +774,13 @@ struct ProfileStatisticsSection: View {
             }
         }
         .padding(.horizontal)
+        .popupSheet(isPresented: $showsHelp) { ProfileStatisticsHelpView() }
     }
 
     @ViewBuilder
     private func legend(_ status: ProfileListStatus) -> some View {
-        if let slice = slices.first(where: { $0.status == status }), slice.count > 0 {
+        // Android lists every status here, the empty ones too.
+        if let slice = slices.first(where: { $0.status == status }) {
             NavigationLink {
                 ProfileListView(profileID: profileID, status: status, viewer: viewer)
             } label: {

@@ -18,6 +18,7 @@ struct ProfileArticleView: View {
     @State private var isVoting = false
     @State private var votingComments = Set<Int>()
     @State private var actionError: String?
+    @State private var barHidden = false
 
     init(articleID: Int, preloaded: Article? = nil, viewer: ProfileViewerKey? = nil) {
         self.articleID = articleID
@@ -72,7 +73,9 @@ struct ProfileArticleView: View {
         }
         .navigationTitle("Запись")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { articleMenu } }
+        .collapsesHeader($barHidden)
+        .toolbar(barHidden ? .hidden : .visible, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             if viewer == env.session.viewerKey, article?.isDeleted != true {
                 ProfileCommentComposer(draft: $composer.message, isSpoiler: $composer.isSpoiler, viewer: viewer,
@@ -244,7 +247,6 @@ struct ProfileArticleView: View {
                                session: env.session) { await load() }
     }
 
-    /// The record's own header carries its menu, so both scroll away together.
     private func articleHeader(_ article: Article) -> some View {
         HStack(spacing: 14) {
             Avatar(url: AnixartURL.image(article.channel?.avatar ?? article.author?.avatar), size: 48)
@@ -268,7 +270,6 @@ struct ProfileArticleView: View {
                 Text(ProfileDate.dateTime(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            articleMenu
         }
     }
 
@@ -333,7 +334,8 @@ struct ProfileArticleBlockView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: block.data?.alignment == "center" ? .center : .leading)
-            .padding(16).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.leading, 16).padding(.vertical, 2)
+            .overlay(alignment: .leading) { Capsule().fill(Theme.accent).frame(width: 4) }
         case "delimiter":
             HStack { Spacer(); Text("• • •").font(.ax(.title2)).foregroundStyle(.tertiary); Spacer() }.padding(.vertical, 10)
         case "list":

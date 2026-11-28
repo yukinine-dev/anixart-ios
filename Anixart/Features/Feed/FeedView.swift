@@ -128,7 +128,7 @@ struct FeedView: View {
             FeedTimelineView(model: model.fresh, actions: model.actions, isActive: selection == .fresh) { EmptyView() }
         case .managed:
             VStack(spacing: 0) {
-                // With nothing to manage the tab stays blank.
+                // With nothing to manage only the empty notice is shown, without this row.
                 if !model.managed.paginator.items.isEmpty {
                 HStack {
                     Text("Управляемые").font(.ax(.headline))
@@ -142,21 +142,23 @@ struct FeedView: View {
                     }.pickerStyle(.menu)
                 }.padding(.horizontal).padding(.vertical, 8)
                 }
-                FeedChannelListContent(model: model.managed, actions: model.actions, observesMembershipChanges: false,
-                                       showsEmptyState: false)
+                FeedChannelListContent(model: model.managed, actions: model.actions, observesMembershipChanges: false)
             }
         }
     }
 
     private func myHeader(_ model: FeedViewModel) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                NavigationLink(value: FeedRouteContext(route: .subscriptions, viewer: model.viewer)) {
-                    Label("Мои подписки", systemImage: "person.2")
-                }.buttonStyle(.plain)
-                Spacer()
-                FeedDateFilterButton(model: model.my)
-            }.font(.ax(.subheadline)).padding(.horizontal)
+            // Without subscriptions Android shows neither this row nor its date filter.
+            if !model.subscriptions.paginator.items.isEmpty {
+                HStack {
+                    NavigationLink(value: FeedRouteContext(route: .subscriptions, viewer: model.viewer)) {
+                        Label("Мои подписки", systemImage: "person.2")
+                    }.buttonStyle(.plain)
+                    Spacer()
+                    FeedDateFilterButton(model: model.my)
+                }.font(.ax(.subheadline)).padding(.horizontal)
+            }
             if model.subscriptions.paginator.items.isEmpty, let error = model.subscriptions.paginator.errorMessage {
                 StatusMessageView(title: "Не удалось загрузить подписки", message: error, retry: { await model.subscriptions.reload() })
             } else if !model.subscriptions.paginator.items.isEmpty {

@@ -137,35 +137,25 @@ struct ProfileActivitySection: View {
 
 }
 
-/// All five watch lists, one row each, under the statistics.
+/// «Все списки» under the statistics, a single wide button as on Android.
 @MainActor
-struct ProfileAllListsCard: View {
+struct ProfileAllListsButton: View {
     let profile: Profile
     let viewer: ProfileViewerKey?
 
     var body: some View {
-        ProfileStatisticsCard {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Все списки").font(.ax(.title3, .semibold)).padding(.horizontal, 20).padding(.bottom, 6)
-                ForEach(ProfileListStatus.allCases) { status in
-                    NavigationLink {
-                        ProfileListView(profileID: profile.id, status: status, viewer: viewer)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Circle().fill(Theme.listColor(status)).frame(width: 12, height: 12)
-                            Text(status.title).font(.ax(.body)).foregroundStyle(.primary)
-                            Spacer()
-                            Text(Format.count(profile.listCount(for: status)))
-                                .font(.ax(.body)).monospacedDigit().foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right").font(.ax(.caption)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 20).padding(.vertical, 11)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+        NavigationLink {
+            ProfileListView(profileID: profile.id, status: .watching, viewer: viewer)
+        } label: {
+            Text("Все списки")
+                .font(.ax(.headline)).foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal)
+        .padding(.top, 8)
     }
 }
 
