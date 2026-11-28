@@ -55,13 +55,14 @@ enum ProfileSocialAddress {
 
 /// The shared card behind the blocks of the statistics tab.
 private struct ProfileStatisticsCard<Content: View>: View {
+    var position: GroupedCard.Position = .middle
     @ViewBuilder var content: Content
 
     var body: some View {
         content
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .groupedCard(position)
             .padding(.horizontal)
     }
 }
@@ -74,8 +75,8 @@ struct ProfileActivitySection: View {
     @State private var showsHelp = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            ProfileStatisticsCard {
+        VStack(spacing: GroupedCard.spacing) {
+            ProfileStatisticsCard(position: (profile.history ?? []).isEmpty ? .last : .middle) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("Динамика просмотра").font(.ax(.title3, .semibold))
@@ -95,7 +96,7 @@ struct ProfileActivitySection: View {
                 }
             }
             if let history = profile.history, !history.isEmpty {
-                ProfileStatisticsCard {
+                ProfileStatisticsCard(position: .last) {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Просмотрено недавно").font(.ax(.title3, .semibold)).padding(.horizontal, 20)
                         recentRow(history)
@@ -146,13 +147,7 @@ struct ProfileAllListsButton: View {
     var body: some View {
         NavigationLink {
             ProfileListView(profileID: profile.id, status: .watching, viewer: viewer)
-        } label: {
-            Text("Все списки")
-                .font(.ax(.headline)).foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Color.primary.opacity(0.08), in: Capsule())
-                .contentShape(Capsule())
-        }
+        } label: { WideCardLabel(title: "Все списки") }
         .buttonStyle(.plain)
         .padding(.horizontal)
         .padding(.top, 8)
@@ -161,38 +156,29 @@ struct ProfileAllListsButton: View {
 
 struct ProfileWatchChart: View {
     let points: [ProfileWatchDynamics]
-    private var maximum: Int { max(1, points.map { max(0, $0.count ?? 0) }.max() ?? 1) }
+    private var maximum: Int { points.map { max(0, $0.count ?? 0) }.max() ?? 0 }
+    /// All zeros need no tall plot; the card grows once something was watched.
+    private var plotHeight: CGFloat { maximum == 0 ? 14 : 116 }
 
     var body: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .bottom, spacing: 12) {
-                    ForEach(Array(points.enumerated()), id: \.offset) { index, point in
-                        VStack(spacing: 8) {
-                            VStack(spacing: 5) {
-                                Spacer(minLength: 0)
-                                Text("\(max(0, point.count ?? 0))")
-                                    .font(.ax(.subheadline, .medium)).foregroundStyle(.secondary)
-                                UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9)
-                                    .fill(Color.primary.opacity(0.85))
-                                    .frame(width: 28, height: max(14, 116 * CGFloat(max(0, point.count ?? 0)) / CGFloat(maximum)))
-                            }
-                            .frame(height: 146)
-                            Text(dayLabel(point))
-                                .font(.ax(.caption2)).foregroundStyle(.secondary)
-                                .lineLimit(1).fixedSize()
-                        }
-                        .frame(minWidth: 34)
-                        .id(index)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(dayLabel(point)): просмотрено \(point.count ?? 0) серий")
-                    }
+        HStack(alignment: .bottom, spacing: 4) {
+            ForEach(Array(points.suffix(10).enumerated()), id: \.offset) { _, point in
+                let count = max(0, point.count ?? 0)
+                VStack(spacing: 6) {
+                    Text("\(count)").font(.ax(.footnote, .medium)).foregroundStyle(.secondary)
+                    UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8)
+                        .fill(Color.primary.opacity(0.85))
+                        .frame(width: 22, height: max(10, plotHeight * CGFloat(count) / CGFloat(max(1, maximum))))
+                    Text(dayLabel(point))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(dayLabel(point)): просмотрено \(count) серий")
             }
-            .onAppear { reader.scrollTo(points.count - 1, anchor: .trailing) }
-            .onChange(of: points) { _, _ in reader.scrollTo(points.count - 1, anchor: .trailing) }
         }
+        .padding(.horizontal, 12)
     }
 
     private func dayLabel(_ point: ProfileWatchDynamics) -> String {
@@ -249,18 +235,55 @@ struct ProfileVotesSection: View {
     let viewer: ProfileViewerKey?
 
     var body: some View {
-        VStack(spacing: 16) {
-            if let votes = profile.votes, !votes.isEmpty {
-                ForEach(votes) { release in
-                    NavigationLink {
-                        ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
-                    } label: { ProfileRatedReleaseRow(release: release).padding(.horizontal) }
-                    .buttonStyle(.plain)
+        VStack(spacing: 14) {
+            let votes = Array((profile.votes ?? []).prefix(3))
+            if votes.isEmpty {
+                ProfileEmptySection()
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(votes) { release in
+                        NavigationLink {
+                            ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
+                        } label: { card(release) }
+                        .buttonStyle(.plain)
+                    }
+                    // Keeps one or two ratings at the width of a third.
+                    ForEach(0..<(3 - votes.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                 }
-            } else { ProfileEmptySection() }
-            NavigationLink("Показать все") { ProfileVotesView(profileID: profile.id, viewer: viewer) }
-                .font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity).padding(.vertical, 10)
+                .padding(.horizontal)
+            }
+            NavigationLink { ProfileVotesView(profileID: profile.id, viewer: viewer) } label: {
+                WideCardLabel(title: "Все оценки")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal)
         }
+    }
+
+    private func card(_ release: Release) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Color.clear
+                .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                .overlay {
+                    CachedAsyncImage(url: release.posterURL, maxPixelSize: 400) { $0.resizable().scaledToFill() }
+                        placeholder: { Rectangle().fill(.quaternary) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(alignment: .bottomLeading) {
+                    Label("\(release.profileRating ?? 0)", systemImage: "star")
+                        .font(.ax(.footnote, .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .padding(8)
+                }
+            Text(release.displayTitle).font(.ax(.subheadline)).foregroundStyle(.primary)
+                .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+            if let timestamp = release.votedAt, timestamp > 0 {
+                Text(ProfileDate.text(timestamp)).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

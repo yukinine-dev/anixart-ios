@@ -186,7 +186,7 @@ final class ProfileBadgeHeaderTests: XCTestCase {
         let plainImage = try tileImage(plain)
         XCTAssertGreaterThan(awardedImage.size.height, plainImage.size.height,
                              "The compact subtitle must be part of the rendered layout, not just its data")
-        XCTAssertEqual(ProfileBadgeGridLayout.columns.count, 4)
+        XCTAssertEqual(ProfileBadgeGridLayout.columns.count, 3)
         let badges = (1...4).map { id in var badge = awarded; badge.id = id; return badge }
         @MainActor func gridImage(_ dynamicType: DynamicTypeSize) throws -> UIImage {
             let grid = LazyVGrid(columns: ProfileBadgeGridLayout.columns, spacing: 20) {

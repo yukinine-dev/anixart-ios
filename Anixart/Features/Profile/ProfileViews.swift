@@ -65,6 +65,7 @@ struct ProfileView: View {
     @State private var refreshID = 0
     @State private var blogMutedOverride: Bool?
     @State private var isTogglingBlogMute = false
+    @State private var showsShowcaseSettings = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     @Namespace private var sectionHighlight
@@ -309,7 +310,7 @@ struct ProfileView: View {
                     .disabled(!ownsProfile)
                     .lineLimit(3)
                     .font(.ax(.body))
-                    .foregroundStyle(.primary.opacity(0.85))
+                    .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .padding(.top, 4)
@@ -493,75 +494,98 @@ struct ProfileView: View {
 
     private var sectionChips: some View {
         HStack(spacing: 0) {
-            ScrollViewReader { reader in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(profile?.visibleSections ?? []) { candidate in
-                            Button { selectSection(candidate) } label: {
-                                SelectionLabel(title: candidate.title, isSelected: section == candidate,
-                                               style: .footnote, systemImage: candidate.systemImage)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .frame(minHeight: 36)
-                                    .background(Color.primary.opacity(0.1), in: Capsule())
-                                    .background {
-                                        SelectionChipBackground(isSelected: section == candidate,
-                                                                shape: Capsule(),
-                                                                color: Color.primary.opacity(0.14),
-                                                                namespace: sectionHighlight)
-                                    }
-                                    .foregroundStyle(section == candidate ? .primary : .secondary)
-                                    .contentShape(Capsule())
-                                }
-                            .buttonStyle(.plain)
-                            .onKeyPress(.return) { selectSection(candidate, fromKeyboard: true); return .handled }
-                            .onKeyPress(.space) { selectSection(candidate, fromKeyboard: true); return .handled }
-                            .accessibilityAddTraits(section == candidate ? .isSelected : [])
-                            .id(candidate.id)
+            // Tabs that fit stay put; only a row that is too long scrolls.
+            ViewThatFits(in: .horizontal) {
+                chipRow
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onChange(of: section) { _, value in if value == section { sectionMotion.complete(value) } }
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal, showsIndicators: false) { chipRow }
+                        .onAppear { reader.scrollTo(section.id, anchor: .center) }
+                        .onChange(of: section) { _, value in
+                            guard value == section else { return }
+                            motion.perform(animated: sectionMotion.shouldAnimate(value)) { reader.scrollTo(value.id, anchor: .center) }
+                            sectionMotion.complete(value)
                         }
-                    }
-                    .padding(.leading)
-                    .padding(.trailing, 8)
-                }
-                .onAppear { reader.scrollTo(section.id, anchor: .center) }
-                .onChange(of: section) { _, value in
-                    guard value == section else { return }
-                    motion.perform(animated: sectionMotion.shouldAnimate(value)) { reader.scrollTo(value.id, anchor: .center) }
-                    sectionMotion.complete(value)
+                        // The chips fade out at the edge instead of being cut off.
+                        .mask {
+                            HStack(spacing: 0) {
+                                Rectangle()
+                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: 36)
+                            }
+                        }
                 }
             }
             if ownsProfile {
-                Menu {
-                    NavigationLink { ProfileThemePickerView(account: model.viewerAccount) } label: {
-                        Label("Тема витрины", systemImage: "paintpalette")
-                    }
-                    NavigationLink { ProfilePinnedSectionView(account: model.viewerAccount) } label: {
-                        Label("Закрепить секцию", systemImage: "pin")
-                    }
-                    Button {
-                        if (2...ProfileEditorRules.showcaseLimit).contains(showcased.count) {
-                            section = .badges
-                            isOrderingBadges = true
-                        } else if model.badgeErrorMessage != nil {
-                            notice = "Не удалось проверить закреплённые значки. Обновите профиль и попробуйте снова."
-                        } else { notice = "Закрепите хотя бы два значка, чтобы изменить порядок." }
-                    } label: {
-                        Label("Изменить порядок", systemImage: "arrow.up.arrow.down")
-                    }
-                } label: {
+                Button { showsShowcaseSettings = true } label: {
                     Image(systemName: "pencil")
                         .font(.ax(.subheadline, .semibold))
                         .frame(width: 36, height: 36)
-                        .background(Color.primary.opacity(0.1), in: Circle())
-                        .padding(.trailing, 12)
-                        .padding(.leading, 4)
+                        .background(Theme.cardOnTint, in: Circle())
                 }
-                .foregroundStyle(.primary)
-                .accessibilityLabel("Настройки секций профиля")
+                .buttonStyle(.plain)
+                .padding(.trailing, 12)
+                .padding(.leading, 4)
+                .accessibilityLabel("Настройки витрины")
                 .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
+                .popupSheet(isPresented: $showsShowcaseSettings) {
+                    ProfileShowcaseSettingsSheet(account: model.viewerAccount,
+                                                 pinnedTitle: (ProfileSection(rawValue: profile?.pinnedSectionId ?? 0) ?? .statistics).title,
+                                                 showcasedCount: showcased.count) {
+                        showsShowcaseSettings = false
+                        reorderShowcase()
+                    }
+                }
             }
         }
         .padding(.vertical, 12)
+    }
+
+    private var chipRow: some View {
+        HStack(spacing: 8) {
+            ForEach(profile?.visibleSections ?? []) { candidate in
+                Button { selectSection(candidate) } label: {
+                    HStack(spacing: 6) {
+                        SelectionLabel(title: candidate.title, isSelected: section == candidate,
+                                       style: .footnote, systemImage: candidate.systemImage)
+                        if candidate.rawValue == (profile?.pinnedSectionId ?? 0) {
+                            Image(systemName: "pin.fill").font(.system(size: 11))
+                                .accessibilityLabel("Закреплена")
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .frame(minHeight: 36)
+                    .background(Theme.cardOnTint, in: Capsule())
+                    .background {
+                        SelectionChipBackground(isSelected: section == candidate, shape: Capsule(),
+                                                color: Theme.popupBackground, namespace: sectionHighlight)
+                    }
+                    .overlay {
+                        if section == candidate { Capsule().fill(Color.primary.opacity(0.06)).allowsHitTesting(false) }
+                    }
+                    .foregroundStyle(section == candidate ? .primary : .secondary)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onKeyPress(.return) { selectSection(candidate, fromKeyboard: true); return .handled }
+                .onKeyPress(.space) { selectSection(candidate, fromKeyboard: true); return .handled }
+                .accessibilityAddTraits(section == candidate ? .isSelected : [])
+                .id(candidate.id)
+            }
+        }
+        .padding(.leading)
+        .padding(.trailing, 8)
+    }
+
+    private func reorderShowcase() {
+        if (2...ProfileEditorRules.showcaseLimit).contains(showcased.count) {
+            section = .badges
+            isOrderingBadges = true
+        } else if model.badgeErrorMessage != nil {
+            notice = "Не удалось проверить закреплённые значки. Обновите профиль и попробуйте снова."
+        } else { notice = "Закрепите хотя бы два значка, чтобы изменить порядок." }
     }
 
     private func selectSection(_ candidate: ProfileSection, fromKeyboard: Bool = false) {
@@ -577,7 +601,7 @@ struct ProfileView: View {
             if profile.isStatsHidden ?? false {
                 hiddenNotice
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: GroupedCard.spacing) {
                     ProfileStatisticsSection(profile: profile, profileID: profileID, viewer: model.viewerKey)
                     ProfileActivitySection(profile: profile, viewer: model.viewerKey)
                     ProfileAllListsButton(profile: profile, viewer: model.viewerKey)
@@ -718,7 +742,7 @@ struct ProfileStatisticsSection: View {
     /// drawn in the bar (they stay in the legend), as on Android.
     var body: some View {
         let total = max(1, slices.reduce(0) { $0 + $1.count })
-        VStack(spacing: 8) {
+        VStack(spacing: GroupedCard.spacing) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("В списках").font(.ax(.title3, .semibold))
@@ -752,11 +776,14 @@ struct ProfileStatisticsSection: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .groupedCard(.first)
 
-            HStack(spacing: 8) {
+            HStack(spacing: GroupedCard.spacing) {
                 numberCard(Format.exact(profile.watchedEpisodeCount), "серий просмотрено")
-                numberCard(watchedTimeText, "время просмотра")
+                // Under an hour there is no time worth a card.
+                if (profile.watchedTime ?? 0) >= 60 {
+                    numberCard(watchedTimeText, "время просмотра")
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
 
@@ -767,7 +794,7 @@ struct ProfileStatisticsSection: View {
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .groupedCard(.middle)
             }
         }
         .padding(.horizontal)
@@ -796,21 +823,21 @@ struct ProfileStatisticsSection: View {
     private func numberCard(_ value: String, _ caption: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(value).font(.ax(.title, .semibold)).monospacedDigit().lineLimit(2).minimumScaleFactor(0.7)
-            Spacer(minLength: 0)
             Text(caption).font(.ax(.subheadline)).foregroundStyle(.secondary)
         }
         .padding(20)
-        .frame(maxWidth: .infinity, minHeight: 136, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .groupedCard(.middle)
     }
 
     private func statLine(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label).font(.ax(.subheadline, .medium))
-            Text(value).font(.ax(.subheadline)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label.trimmingCharacters(in: CharacterSet(charactersIn: ": ")))
+                .font(.ax(.subheadline)).foregroundStyle(.secondary)
+            Text(value).font(.ax(.body)).foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// `watchedTime` is reported in minutes.

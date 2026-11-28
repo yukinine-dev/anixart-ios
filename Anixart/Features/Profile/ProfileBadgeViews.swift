@@ -401,29 +401,13 @@ struct ProfileBadgeDetailSheet: View {
                             .font(.ax(.subheadline)).foregroundStyle(.secondary)
                     }
                     if let timestamp = current.timestamp, timestamp > 0 {
-                        Text("Получен \(ProfileDate.text(timestamp))").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        Text("Получен \(Self.awardDate(timestamp))").font(.ax(.subheadline)).foregroundStyle(.secondary)
                     }
                     if let award = current.award {
                         if showsAward { ProfileBadgeAwardView(award: award, viewer: viewer) }
-                        else { Button("Как был получен") { showsAward = true }.padding(.vertical, 10) }
-                    }
-                    if let primaryAction {
-                        if primaryAction == .change {
-                            NavigationLink {
-                                ProfileBadgesView(profileID: profileID, selecting: true, viewer: viewer)
-                            } label: {
-                                Text(primaryAction.title).frame(maxWidth: .infinity).padding(.vertical, 10)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(model.isSaving)
-                        } else {
-                            Button {
-                                Task { await apply(primaryAction == .remove ? .remove : .select) }
-                            } label: {
-                                Text(primaryAction.title).frame(maxWidth: .infinity).padding(.vertical, 10)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!model.canEdit)
+                        else {
+                            Button("За что получен") { showsAward = true }
+                                .font(.ax(.body, .semibold)).foregroundStyle(.primary).padding(.vertical, 10)
                         }
                     }
                     if let error = model.errorMessage ?? model.resource.errorMessage {
@@ -445,10 +429,13 @@ struct ProfileBadgeDetailSheet: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Значок")
+            // Held at the bottom, so it never scrolls out of reach.
+            .safeAreaInset(edge: .bottom) {
+                if viewer == env.session.viewerKey, let primaryAction { primaryButton(primaryAction) }
+            }
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     if ownsProfile, current.isOwned == true {
                         Button { Task { await apply(isPinned ? .unpin : .pin) } } label: {
@@ -464,6 +451,36 @@ struct ProfileBadgeDetailSheet: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(model.isSaving)
         .onAppear { model.errorMessage = nil }
+    }
+
+    @ViewBuilder
+    private func primaryButton(_ action: ProfileBadgeDetailPrimaryAction) -> some View {
+        let label = Text(action.title)
+            .font(.ax(.headline)).foregroundStyle(Theme.popupBackground)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Color.primary.opacity(0.88), in: Capsule())
+        Group {
+            if action == .change {
+                NavigationLink {
+                    ProfileBadgesView(profileID: profileID, selecting: true, viewer: viewer)
+                } label: { label }
+                .disabled(model.isSaving)
+            } else {
+                Button { Task { await apply(action == .remove ? .remove : .select) } } label: { label }
+                    .disabled(!model.canEdit)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .background(Theme.popupBackground)
+    }
+
+    /// «05.07.2026», as the Android window writes it.
+    private static func awardDate(_ timestamp: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.dateFormat = "dd.MM.yyyy"
+        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
     }
 
     private func apply(_ action: ProfileBadgesModel.Action) async {
@@ -512,8 +529,11 @@ struct ProfileBadgeTile: View {
     }
     var body: some View {
         VStack(spacing: 10) {
-            ProfileBadgeImage(badge: badge, size: compact ? 44 : 76).padding(compact ? 8 : 12)
-                .background(Color.primary.opacity(selected ? 0.12 : 0.035), in: RoundedRectangle(cornerRadius: 22))
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay { ProfileBadgeImage(badge: badge, size: compact ? 66 : 84) }
+                .frame(maxWidth: 140)
+                .background(selected ? Color.primary.opacity(0.12) : Theme.cardOnTint, in: RoundedRectangle(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Theme.accent : ProfileBadgeStyle.color(badge.rarity).opacity(0.6), lineWidth: selected ? 2 : 1))
                 .overlay(alignment: .topLeading) {
                     if badge.isShowcased == true {
@@ -544,7 +564,7 @@ struct ProfileBadgeTile: View {
 
 enum ProfileBadgeGridLayout {
     static var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12), count: ProfileBadgePreview.columnCount)
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: 3)
     }
 }
 

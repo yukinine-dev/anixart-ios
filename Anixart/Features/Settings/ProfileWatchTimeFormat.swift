@@ -13,6 +13,7 @@ enum ProfileWatchTimeFormat: String, CaseIterable, Identifiable {
         if self == .hours { return "~ \(Plural.hours(totalMinutes / 60))" }
         let days = totalMinutes / 1_440
         let hours = (totalMinutes % 1_440) / 60
-        return days > 0 ? "~ \(Plural.days(days)) \(Plural.hours(hours))" : "~ \(Plural.hours(hours))"
+        guard days > 0 else { return "~ \(Plural.hours(hours))" }
+        return hours > 0 ? "~ \(Plural.days(days)) \(Plural.hours(hours))" : "~ \(Plural.days(days))"
     }
 }

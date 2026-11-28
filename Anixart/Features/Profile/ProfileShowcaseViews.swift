@@ -18,6 +18,57 @@ struct ProfileThemedSection<Content: View>: View {
     }
 }
 
+/// «Настройки витрины»: theme, pinned section and the order of the pinned badges.
+@MainActor
+struct ProfileShowcaseSettingsSheet: View {
+    let account: ProfileAccountKey?
+    let pinnedTitle: String
+    let showcasedCount: Int
+    let onReorder: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: GroupedCard.spacing) {
+                    NavigationLink { ProfileThemePickerView(account: account) } label: {
+                        row("paintpalette", "Тема витрины", "Оформление разделов профиля")
+                    }
+                    .groupedCard(.first, fill: Color.primary.opacity(0.08))
+                    NavigationLink { ProfilePinnedSectionView(account: account) } label: {
+                        row("pin", "Закрепить секцию", pinnedTitle)
+                    }
+                    .groupedCard(.middle, fill: Color.primary.opacity(0.08))
+                    Button(action: onReorder) {
+                        row("line.3.horizontal", "Изменить порядок значков",
+                            "На витрине закреплено \(showcasedCount) из \(ProfileEditorRules.showcaseLimit)")
+                    }
+                    .groupedCard(.last, fill: Color.primary.opacity(0.08))
+                }
+                .buttonStyle(.plain)
+                .padding()
+            }
+            .navigationTitle("Настройки витрины")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func row(_ icon: String, _ title: String, _ subtitle: String) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: icon).font(.ax(.title3)).foregroundStyle(.secondary).frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ax(.body, .medium)).foregroundStyle(.primary)
+                Text(subtitle).font(.ax(.subheadline)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.ax(.footnote, .semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .contentShape(Rectangle())
+    }
+}
+
 @MainActor
 struct ProfileThemePickerView: View {
     @Environment(AppEnvironment.self) private var env
