@@ -28,6 +28,7 @@ struct ProfileTabView: View {
 @MainActor
 struct ProfileView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.appThemePalette) private var palette
 
     let profileID: Int
     var isOwnProfile = false
@@ -93,10 +94,9 @@ struct ProfileView: View {
                         StatusMessageView(title: "Не удалось обновить профиль", message: errorMessage,
                                           retry: { await load(force: true) })
                     }
-                    sectionDivider
-                    if profile.isCountsHidden != true {
-                        friendsRow(profile)
-                        sectionDivider
+                    // Android shows no friends block for someone without friends.
+                    if profile.isCountsHidden != true, ownsProfile || (profile.friendCount ?? 0) > 0 {
+                        friendsRow(profile).padding(.bottom, 12)
                     }
                     if profile.hasHiddenProfileSections {
                         Label("Пользователь ограничил доступ к некоторым разделам профиля", systemImage: "lock")
@@ -120,8 +120,12 @@ struct ProfileView: View {
                                 }
                             }
                         }
+                        .padding(.top, 12)
                         .padding(.bottom, 16)
                     }
+                    // The tabs sit on their own rounded sheet.
+                    .background(Color.primary.opacity(0.06))
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous))
                     if profile.isStatsHidden != true {
                         ProfileActivitySection(profile: profile, viewer: model.viewerKey)
                     }
@@ -144,7 +148,9 @@ struct ProfileView: View {
             if ownsProfile { searchHeader }
         }
         .toolbar(ownsProfile ? .hidden : .visible, for: .navigationBar)
-        .navigationTitle(ownsProfile ? "" : (hasCurrentViewer ? profile?.displayLogin ?? "Профиль" : "Профиль"))
+        // The header colours run under the bar, which stays clear and untitled as on Android.
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load(force: true) }
         .task(id: ProfileReloadKey(profileID: profileID, profileRevision: env.session.profileRevision,
@@ -269,26 +275,23 @@ struct ProfileView: View {
 
     // MARK: - Identity
 
+    /// Beta 3: a coloured header (the cover, or else the avatar's own colours) with a
+    /// rounded page-coloured sheet over its lower edge and the avatar straddling it.
     private func identity(_ profile: Profile) -> some View {
-        VStack(spacing: 8) {
-            if let coverURL {
-                CachedAsyncImage(url: coverURL, maxPixelSize: 1200) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Rectangle().fill(.quaternary)
-                }
-                .frame(height: 150)
-                .clipped()
-                .padding(.bottom, -44)
-            }
+        VStack(spacing: 0) {
+            ProfileHeaderBackdrop(coverURL: coverURL, avatarURL: profile.avatarURL,
+                                  extendsUnderBar: !ownsProfile)
+            VStack(spacing: 8) {
             ProfileAvatarControl(profile: profile, isOwnProfile: ownsProfile) { command in
                 performAvatarCommand(command, profile: profile)
             }
                 .disabled(!hasCurrentViewer)
-                .padding(.top, coverURL == nil ? 28 : 0)
-                .padding(.bottom, 8)
+                .padding(6)
+                .background(palette.background.color, in: Circle())
+                .padding(.top, -62)
+                .padding(.bottom, 4)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if ownsProfile {
                     NavigationLink { ProfileLoginEditorView(profileID: profileID, account: model.viewerAccount) } label: {
                         Text(profile.displayLogin).font(.ax(.title2, .bold)).foregroundStyle(.primary)
@@ -351,6 +354,13 @@ struct ProfileView: View {
             }
             .padding(.top, 2)
             .padding(.horizontal, 20)
+            }
+            .frame(maxWidth: .infinity)
+            .background(alignment: .top) {
+                UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
+                    .fill(palette.background.color)
+            }
+            .padding(.top, -32)
         }
         .frame(maxWidth: .infinity)
     }
@@ -381,9 +391,10 @@ struct ProfileView: View {
                         ProfileEditorView(profileID: profileID, account: model.viewerAccount)
                     } label: {
                         Text("Редактировать")
-                             .font(.ax(.headline))
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(Capsule().fill(Color.primary.opacity(0.08)))
+                            .font(.ax(.headline))
+                            .foregroundStyle(palette.background.color)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Capsule().fill(Color.primary.opacity(0.88)))
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
@@ -393,11 +404,12 @@ struct ProfileView: View {
                         Task { await toggleFriend(profile, for: account) }
                     } label: {
                         Text(friendButtonTitle(profile))
-                             .font(.ax(.headline))
+                            .font(.ax(.headline))
+                            .foregroundStyle(palette.background.color)
                             .lineLimit(2)
-                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .frame(maxWidth: .infinity, minHeight: 52)
                             .padding(.horizontal, 8)
-                            .background(Capsule().fill(Color.primary.opacity(0.08)))
+                            .background(Capsule().fill(Color.primary.opacity(0.88)))
                     }
                     .buttonStyle(.plain)
                     .disabled(isChangingRelationship || isLoading || !hasCurrentViewer)
@@ -469,13 +481,6 @@ struct ProfileView: View {
         .padding(.horizontal)
         .padding(.top, 14)
         .padding(.bottom, 14)
-    }
-
-    private var sectionDivider: some View {
-        Rectangle()
-            .fill(.quaternary)
-            .frame(height: 8)
-            .opacity(0.35)
     }
 
     // MARK: - Friends
