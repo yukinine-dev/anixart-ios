@@ -436,7 +436,7 @@ struct EpisodeListView: View {
             Button("Понятно", role: .cancel) { }
         } message: { current in Text(current.message) }
         .navigationDestination(isPresented: $showsDownloads) { DownloadsView() }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
     }
 
     private static let hintText = "Если серия не запускается ни через какой видеоплеер, попробуйте сменить источник, "

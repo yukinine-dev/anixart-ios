@@ -231,7 +231,7 @@ struct ProfileVideoEntry: View {
         .fullScreenCover(isPresented: $playsVideo) {
             if viewer == env.session.viewerKey, let playerURL { WebPlayerSheet(url: playerURL, title: video.title ?? "Видео") }
         }
-        .sheet(isPresented: $showsInfo) {
+        .popupSheet(isPresented: $showsInfo) {
             NavigationStack {
                 ProfileVideoDetailView(video: video, viewer: viewer)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { showsInfo = false } } }

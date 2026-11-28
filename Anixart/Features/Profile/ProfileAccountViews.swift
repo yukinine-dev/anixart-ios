@@ -231,7 +231,7 @@ struct ProfilePasswordEditorView: View {
         .navigationTitle("Изменить пароль")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .sheet(isPresented: $showsForgotHelp) {
+        .popupSheet(isPresented: $showsForgotHelp) {
             ProfileHelpSheet(title: "Забыли пароль?", paragraphs: [
                 "Чтобы восстановить пароль, выйдите из аккаунта и воспользуйтесь восстановлением по Email на странице авторизации.",
                 "Открытие этой справки не выполняет выход из аккаунта."

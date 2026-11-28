@@ -212,7 +212,7 @@ struct ProfileCommentContext: ViewModifier {
                     }
                 }
             }
-            .sheet(item: $report) { ProfileReportView(target: $0) }
+            .popupSheet(item: $report) { ProfileReportView(target: $0) }
             .onChange(of: env.session.viewerKey) { _, current in
                 if viewer != current { showsVoters = false; report = nil }
             }

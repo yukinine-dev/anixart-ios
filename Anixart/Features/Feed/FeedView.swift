@@ -48,7 +48,7 @@ struct FeedView: View {
             .navigationDestination(isPresented: $showsSearch) {
                 if let model { FeedSearchView(viewer: model.viewer, actions: model.actions) }
             }
-            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .popupSheet(isPresented: $showsSettings) { SettingsView() }
             .task(id: env.session.viewerKey) {
                 if model?.viewer != env.session.viewerKey {
                     model = FeedViewModel(session: env.session)

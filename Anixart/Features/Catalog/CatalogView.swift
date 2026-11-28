@@ -47,7 +47,7 @@ struct CatalogView: View {
                     .disabled(model?.hasCurrentViewer != true)
                 }
             }
-            .sheet(isPresented: $isShowingFilter) {
+            .popupSheet(isPresented: $isShowingFilter) {
                 if let model {
                     FilterSheet(
                         current: model.filter,
@@ -56,7 +56,7 @@ struct CatalogView: View {
                     )
                 }
             }
-            .sheet(isPresented: voiceSearchPresentationBinding(model)) {
+            .popupSheet(isPresented: voiceSearchPresentationBinding(model)) {
                 if let input = model?.voiceInput {
                     VoiceSearchSheet(model: input, onCancel: { model?.closeVoiceSearch(ifCurrent: input) },
                                      onRetry: { model?.retryVoiceSearch(ifCurrent: input) })
@@ -157,7 +157,7 @@ struct RelatedReleasesView: View {
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
         }
-        .sheet(item: $actionTarget) { release in
+        .popupSheet(item: $actionTarget) { release in
             if let viewer { ReleaseQuickActionsSheet(release: release, viewer: viewer) }
         }
         .task {

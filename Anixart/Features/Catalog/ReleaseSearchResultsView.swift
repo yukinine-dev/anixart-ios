@@ -68,7 +68,7 @@ struct ReleaseSearchResultsView: View {
         .navigationDestination(item: $openedFranchise) { related in
             RelatedReleasesView(related: related, viewer: model.viewer)
         }
-        .sheet(item: $actionTarget) { release in
+        .popupSheet(item: $actionTarget) { release in
             ReleaseQuickActionsSheet(release: release, viewer: model.viewer)
         }
         .onChange(of: model.searchKey) { _, _ in actionTarget = nil; opened = nil; openedFranchise = nil }

@@ -377,10 +377,10 @@ struct CommentRow: View {
             }
             Button("Отмена", role: .cancel) { }
         }
-        .sheet(isPresented: $showsVoters) {
+        .popupSheet(isPresented: $showsVoters) {
             NavigationStack { ProfileVotersView(source: .comment(comment.id, .releases), viewer: env.session.viewerKey) }
         }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
         // A thread line leaves the avatar and curves into «Показать N ответов».
         .background(alignment: .topLeading) {
             if (comment.replyCount ?? 0) > 0 {

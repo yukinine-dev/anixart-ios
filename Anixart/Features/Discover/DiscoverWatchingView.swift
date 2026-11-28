@@ -38,7 +38,7 @@ struct DiscoverWatchingView: View {
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
         }
-        .sheet(item: $actionTarget) { release in
+        .popupSheet(item: $actionTarget) { release in
             if viewer == env.session.viewerKey {
                 ReleaseQuickActionsSheet(release: release, viewer: viewer)
             }

@@ -229,7 +229,7 @@ struct ReleaseVideosView: View {
                 WebPlayerSheet(url: url, title: video.title ?? "Видео")
             }
         }
-        .sheet(item: $informationVideo) { video in
+        .popupSheet(item: $informationVideo) { video in
             NavigationStack {
                 ProfileVideoDetailView(video: video, viewer: viewer)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { informationVideo = nil } } }

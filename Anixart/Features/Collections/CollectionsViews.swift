@@ -167,7 +167,7 @@ struct CollectionDetailView: View {
             } label: { Image(systemName: "ellipsis") }
             .disabled(viewer != env.session.viewerKey)
         } }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .refreshable { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }

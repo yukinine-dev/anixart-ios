@@ -81,7 +81,7 @@ struct BookmarksView: View {
             .collapsesHeader($headerHidden)
             .navigationTitle("Закладки")
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $isShowingSettings) { SettingsView() }
+            .popupSheet(isPresented: $isShowingSettings) { SettingsView() }
             .onChange(of: defaultTab) { _, value in tab = BookmarkTab.defaultSelection(storageKey: value) }
         }
     }
@@ -213,7 +213,7 @@ struct BookmarkReleaseList: View {
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: model?.viewer)
         }
-        .sheet(item: $actionTarget, onDismiss: { Task { await model?.reload() } }) { release in
+        .popupSheet(item: $actionTarget, onDismiss: { Task { await model?.reload() } }) { release in
             if let model { ReleaseQuickActionsSheet(release: release, viewer: model.viewer) }
         }
         .task(id: taskID) {

@@ -65,7 +65,7 @@ struct ProfileHealthView: View {
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset(); lists = [:]; showsHelp = false }
         }
-        .sheet(isPresented: $showsHelp) {
+        .popupSheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "Здоровье аккаунта", paragraphs: [
                 "Здесь отображается история нарушений, ограничений аккаунта и действий модераторов с вашим контентом.",
                 "Сроки и причины ограничений указаны в деталях нарушения. Если апелляция доступна, её можно подать из этих деталей."

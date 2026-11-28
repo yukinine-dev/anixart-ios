@@ -83,7 +83,7 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
                 .presentationDetents(ProfileInfoPresentationPolicy.sheetDetents(
                     vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
             }
-            .sheet(item: profileInfoPresentationBinding($presentation, source: source, kind: .sheet)) { item in
+            .popupSheet(item: profileInfoPresentationBinding($presentation, source: source, kind: .sheet)) { item in
                 NavigationStack {
                     ScrollView {
                         info()

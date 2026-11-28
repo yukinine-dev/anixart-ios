@@ -68,7 +68,7 @@ struct RootView: View {
         .anixartColorScheme()
         // Most of Anixart works signed out, so any screen that needs a session asks
         // for the sheet through the session object rather than owning it.
-        .sheet(isPresented: Binding(
+        .popupSheet(isPresented: Binding(
             get: { env.session.isPresentingAuth },
             set: { env.session.isPresentingAuth = $0 }
         )) {

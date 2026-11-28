@@ -96,7 +96,7 @@ struct ProfileBlogUpgradeDialog: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .presentationBackground(.clear)
-        .sheet(isPresented: $showsHelp) {
+        .popupSheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "Как повысить репутацию", paragraphs: [
                 "У каждого пользователя существует свой уровень репутации. Он может повышаться и понижаться в зависимости от действий.",
                 "Чтобы повысить репутацию, оставляй полезные комментарии к релизам, создавай интересные коллекции и заводи новых друзей. При токсичном поведении уровень может понижаться.",

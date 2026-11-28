@@ -185,6 +185,8 @@ struct ProfileCommentDetailView: View {
     let category: ProfileCommentCategory
     var preloaded: ProfileComment?
     var fallbackLocation: ProfileCommentLocation?
+    /// Author of the record under discussion, when the caller knows it.
+    var authorProfileID: Int?
     @State private var resource = ProfileResource<ProfileComment>()
     @State private var parent = ProfileResource<ProfileComment>()
     @State private var replies: Paginator<ProfileComment>?
@@ -197,7 +199,8 @@ struct ProfileCommentDetailView: View {
     @State private var actionError: String?
 
     init(commentID: Int, category: ProfileCommentCategory, preloaded: ProfileComment? = nil,
-         fallbackLocation: ProfileCommentLocation? = nil, viewer: ProfileViewerKey? = nil) {
+         fallbackLocation: ProfileCommentLocation? = nil, viewer: ProfileViewerKey? = nil, authorProfileID: Int? = nil) {
+        self.authorProfileID = authorProfileID
         self.commentID = commentID
         self.category = category
         self.preloaded = preloaded?.id == commentID && (preloaded?.category == nil || preloaded?.category == category) ? preloaded : nil
@@ -232,7 +235,7 @@ struct ProfileCommentDetailView: View {
                             ProfileCommentRow(comment: root, viewer: composer.viewer, onReply: { chooseReply(root) },
                                                onVote: { value in Task { await vote(root, value) } },
                                                isVoting: votingIDs.contains(root.id), actionsEnabled: actionsEnabled,
-                                               contextCategory: category)
+                                               contextCategory: category, authorProfileID: authorProfileID)
                         }
                     }
                     if let replies {
@@ -242,7 +245,8 @@ struct ProfileCommentDetailView: View {
                                     ProfileCommentRow(comment: reply, viewer: composer.viewer, onReply: { chooseReply(reply) },
                                                        onVote: { value in Task { await vote(reply, value) } },
                                                        isVoting: votingIDs.contains(reply.id), actionsEnabled: actionsEnabled,
-                                                       contextCategory: category, isReply: true)
+                                                       contextCategory: category, isReply: true,
+                                                       authorProfileID: authorProfileID)
                                         .padding(.leading, 32)
                                 }
                             }
@@ -368,7 +372,10 @@ struct ProfileCommentsAtLocationView: View {
     @State private var votingIDs = Set<Int>()
     @State private var actionError: String?
 
-    init(location: ProfileCommentLocation, viewer: ProfileViewerKey? = nil) {
+    var authorProfileID: Int?
+
+    init(location: ProfileCommentLocation, viewer: ProfileViewerKey? = nil, authorProfileID: Int? = nil) {
+        self.authorProfileID = authorProfileID
         self.location = location
         _composer = State(initialValue: ProfileCommentDraft(viewer: viewer))
     }
@@ -385,14 +392,15 @@ struct ProfileCommentsAtLocationView: View {
                                               onReply: { if !composer.isSending { composer.replyingTo = comment } },
                                               onVote: { value in Task { await vote(comment, value: value) } },
                                               isVoting: votingIDs.contains(comment.id), actionsEnabled: !composer.isSending,
-                                              contextCategory: location.category)
+                                              contextCategory: location.category, authorProfileID: authorProfileID)
                             if let count = comment.replyCount, count > 0 {
                                 NavigationLink("Показать \(Plural.replies(count))") {
                                     ProfileCommentDetailView(commentID: comment.threadRootID, category: location.category,
                                                              preloaded: comment.threadRootID == comment.id ? comment : nil,
-                                                             fallbackLocation: location, viewer: composer.viewer)
+                                                             fallbackLocation: location, viewer: composer.viewer,
+                                                             authorProfileID: authorProfileID)
                                 }
-                                .font(.ax(.subheadline)).padding(.leading, 52)
+                                .font(.ax(.subheadline)).padding(.leading, 62)
                             }
                         }
                     }
@@ -464,6 +472,14 @@ struct ProfileCommentRow: View {
     var contextCategory: ProfileCommentCategory?
     /// Replies on the «Ответы» screen are indented and carry a smaller avatar.
     var isReply = false
+    /// The record's author; their comments carry an «Автор» tag.
+    var authorProfileID: Int? = nil
+    private var isByAuthor: Bool { authorProfileID != nil && comment.profile?.id == authorProfileID }
+    /// Many likes frame the comment, on records only.
+    private var isPopular: Bool {
+        (contextCategory ?? comment.category) == .articles
+            && (comment.voteCount ?? 0) >= ProfileCommentPreviewCard.highlightScore
+    }
     @State private var revealsSpoiler = false
     /// A NavigationLink inside a List row draws a disclosure chevron and splits the
     /// row into columns, so the profile is opened from buttons instead.
@@ -484,6 +500,7 @@ struct ProfileCommentRow: View {
                         CommentAuthorBadge(url: profile.badgeUrl, type: profile.badgeType, name: profile.badgeName)
                         if profile.isSponsor == true { Image(systemName: "crown.fill").foregroundStyle(Theme.sponsorGold) }
                     } else { Text("Пользователь").font(.ax(.body, .medium)) }
+                    if isByAuthor { CommentAuthorTag() }
                     Text((Format.commentDate(comment.date) ?? ProfileDate.text(comment.timestamp)) + (comment.isEdited == true ? " • изменён" : ""))
                         .font(.ax(.subheadline)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                     Spacer(minLength: 0)
@@ -526,6 +543,14 @@ struct ProfileCommentRow: View {
             }
         }
         .padding(.vertical, 8)
+        .padding(.horizontal, isPopular ? 10 : 0)
+        .background {
+            if isPopular {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.listColor(.watching).opacity(0.08))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Theme.listColor(.watching).opacity(0.6), lineWidth: 1))
+            }
+        }
         .profileCommentContext(comment, category: contextCategory ?? comment.category, viewer: viewer)
         .navigationDestination(item: $openedProfileID) { id in
             ProfileView(profileID: id, viewer: viewer)
@@ -540,6 +565,15 @@ struct ProfileCommentRow: View {
         .buttonStyle(.plain)
         .disabled(!actionsEnabled || onVote == nil || isVoting || comment.canLike == false)
         .accessibilityLabel(value == .positive ? "Нравится" : "Не нравится")
+    }
+}
+
+/// «Автор» beside the name of the person who wrote the record.
+struct CommentAuthorTag: View {
+    var body: some View {
+        Text("Автор").font(.ax(.caption2, .semibold)).foregroundStyle(Theme.accent).lineLimit(1).fixedSize()
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Theme.accent.opacity(0.15), in: Capsule())
     }
 }
 

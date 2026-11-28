@@ -33,14 +33,14 @@ struct CustomFilterTabView: View {
                 emptyState
             }
         }
-        .sheet(isPresented: $isShowingSettings) {
+        .popupSheet(isPresented: $isShowingSettings) {
             CustomTabSettingsView(
                 current: preferences.customFilter ?? CustomTabFilter(),
                 onApply: { preferences.save(customFilter: $0) },
                 onReset: { preferences.save(customFilter: nil) }
             )
         }
-        .sheet(item: $listTarget) { release in
+        .popupSheet(item: $listTarget) { release in
             if let model = currentModel { ReleaseQuickActionsSheet(release: release, viewer: model.viewer, feed: model) }
         }
         .navigationDestination(item: $opened) { release in

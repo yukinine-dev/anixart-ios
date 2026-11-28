@@ -58,14 +58,14 @@ struct DiscoverView: View {
                     DiscoverWatchingView(viewer: viewer)
                 }
             }
-            .sheet(item: $actionTarget) { release in
+            .popupSheet(item: $actionTarget) { release in
                 if let viewer = model?.viewer { ReleaseQuickActionsSheet(release: release, viewer: viewer) }
             }
-            .sheet(isPresented: $isShowingSettings) { SettingsView() }
+            .popupSheet(isPresented: $isShowingSettings) { SettingsView() }
             .alert(RecommendationHelp.title, isPresented: $isShowingRecommendationHelp) {
                 Button(RecommendationHelp.dismissTitle, role: .cancel) { }
             } message: { Text(RecommendationHelp.message) }
-            .sheet(isPresented: $isShowingFilter) {
+            .popupSheet(isPresented: $isShowingFilter) {
                 DiscoverFilterSheet(current: filter, onApply: {
                     filter = $0
                     appliedFilter = $0

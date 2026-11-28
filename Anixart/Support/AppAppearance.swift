@@ -135,6 +135,7 @@ extension EnvironmentValues {
 @MainActor
 private struct AppAppearanceModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isPopupSurface) private var isPopup
     @AppStorage(DeviceAppearancePreferenceKey.visualTheme) private var theme = AppVisualTheme.original.rawValue
     @AppStorage(DeviceAppearancePreferenceKey.accent) private var accent = AppAccentChoice.anixart.rawValue
 
@@ -146,7 +147,7 @@ private struct AppAppearanceModifier: ViewModifier {
             .environment(\.appThemePalette, palette)
             .tint(palette.accent.color)
             .scrollContentBackground(.hidden)
-            .background(palette.background.color.ignoresSafeArea())
+            .background((isPopup ? Theme.popupBackground : palette.background.color).ignoresSafeArea())
             .task(id: palette) {
                 // Do not mutate UIKit while SwiftUI is updating a sheet/picker.
                 await Task.yield()

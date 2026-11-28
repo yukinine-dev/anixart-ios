@@ -159,7 +159,7 @@ struct EpisodePlaybackModifier: ViewModifier {
                     .transition(.opacity)
                 }
             }
-            .sheet(isPresented: Binding(
+            .popupSheet(isPresented: Binding(
                 get: { if case .picking = launcher.stage { true } else { false } },
                 set: { if !$0, case .picking = launcher.stage { launcher.cancel() } }
             )) {

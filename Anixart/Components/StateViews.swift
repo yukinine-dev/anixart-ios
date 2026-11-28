@@ -50,7 +50,7 @@ struct StatusMessageView: View {
         // A tap anywhere on the failure opens the help; «Повторить» keeps its own tap.
         .contentShape(Rectangle())
         .onTapGesture { showsInfo = true }
-        .sheet(isPresented: $showsInfo) { ConnectionInfoSheet() }
+        .popupSheet(isPresented: $showsInfo) { ConnectionInfoSheet() }
     }
 
     private var plainBody: some View {

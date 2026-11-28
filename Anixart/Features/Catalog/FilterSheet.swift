@@ -45,7 +45,7 @@ struct FilterSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
             }
-            .sheet(isPresented: $isShowingYears) {
+            .popupSheet(isPresented: $isShowingYears) {
                 FilterYearRangeSheet(startYear: draft.request.startYear, endYear: draft.request.endYear) { start, end in
                     draft.request.startYear = start
                     draft.request.endYear = end

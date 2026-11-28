@@ -124,7 +124,7 @@ struct EmbeddedPlayerView: View {
         .onChange(of: model.isLocked) { _, locked in
             Orientation.pin(locked ? Orientation.currentMask : .landscape)
         }
-        .sheet(isPresented: $isShowingEnhanceExplainer) {
+        .popupSheet(isPresented: $isShowingEnhanceExplainer) {
             VideoEnhanceExplainer {
                 preferences.markEnhanceExplained()
                 model.setEnhancement(true)

@@ -46,7 +46,7 @@ struct HomeTabListView: View {
         }
         .listStyle(.plain)
         .refreshable { await currentModel?.paginator.reload() }
-        .sheet(item: $listTarget) { release in
+        .popupSheet(item: $listTarget) { release in
             if let model = currentModel { ReleaseQuickActionsSheet(release: release, viewer: model.viewer, feed: model) }
         }
         .navigationDestination(item: $opened) { release in

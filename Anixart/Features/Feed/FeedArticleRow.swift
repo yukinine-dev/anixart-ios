@@ -65,9 +65,13 @@ struct FeedArticleRow: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: isCard ? 24 : 0, style: .continuous))
         .padding(.horizontal, isCard ? 8 : 0)
-        .sheet(isPresented: $showsMore) { FeedArticleMoreSheet(source: article, actions: actions) }
+        .popupSheet(isPresented: $showsMore) { FeedArticleMoreSheet(source: article, actions: actions) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
         .onChange(of: env.session.viewerKey) { _, current in if actions.viewer != current { showsMore = false; gallery = nil } }
+    }
+
+    private var commentsRoute: FeedRoute {
+        .comments(article.id, authorID: article.author?.id ?? article.channel?.blogProfileId)
     }
 
     private var header: some View {
@@ -81,6 +85,7 @@ struct FeedArticleRow: View {
                             HStack(spacing: 4) {
                                 Text(channel.title ?? "Канал").font(.ax(.subheadline, .medium)).lineLimit(1)
                                 if channel.isVerified == true { Image(systemName: "checkmark.seal.fill").font(.ax(.caption)).foregroundStyle(Theme.accent) }
+                                CommentAuthorBadge(url: channel.badgeUrl, type: channel.badgeType, name: channel.badgeName)
                             }
                             if let timestamp = article.creationDate, timestamp > 0 {
                                 let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
@@ -108,7 +113,7 @@ struct FeedArticleRow: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            NavigationLink(value: FeedRouteContext(route: .comments(article.id), viewer: actions.viewer)) {
+            NavigationLink(value: FeedRouteContext(route: commentsRoute, viewer: actions.viewer)) {
                 footerPill { Label(Format.count(article.commentCount), systemImage: "bubble.left") }
             }.buttonStyle(.plain)
             NavigationLink(value: FeedRouteContext(route: .reposts(article.id), viewer: actions.viewer)) {
@@ -140,15 +145,11 @@ struct FeedArticleRow: View {
         let isAuthor = comment.profile.map { profile in
             profile.id == article.author?.id || profile.id == article.channel?.blogProfileId
         } ?? false
-        return NavigationLink(value: FeedRouteContext(route: .comments(article.id), viewer: actions.viewer)) {
+        return NavigationLink(value: FeedRouteContext(route: commentsRoute, viewer: actions.viewer)) {
             HStack(alignment: .top, spacing: 10) {
                 Avatar(url: AnixartURL.image(comment.profile?.avatar), size: 28)
                 VStack(alignment: .leading, spacing: 4) {
-                    if isAuthor {
-                        Text("Автор").font(.ax(.caption2, .semibold)).foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Theme.accent.opacity(0.15), in: Capsule())
-                    }
+                    if isAuthor { CommentAuthorTag() }
                     Text(message).font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(3)
                         .multilineTextAlignment(.leading)
                 }
@@ -236,7 +237,7 @@ private struct FeedArticleMoreSheet: View {
             .navigationDestination(for: FeedRouteContext.self) { FeedDestinationView(context: $0, actions: actions) }
         }
         .presentationDetents([.medium, .large])
-        .sheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .confirmationDialog("Скрыть запись?", isPresented: $confirmsHide, titleVisibility: .visible) {
             Button("Скрыть запись", role: .destructive) { Task { if await actions.hideArticle(article) { dismiss() } } }
             Button("Отмена", role: .cancel) { }

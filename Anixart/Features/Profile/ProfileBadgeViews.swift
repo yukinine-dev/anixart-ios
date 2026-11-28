@@ -215,14 +215,14 @@ struct ProfileBadgesView: View {
             confirmsRemove = false
         }
         .refreshable { await reload() }
-        .sheet(item: $detail) { badge in
+        .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model,
                                     selecting: selecting, viewer: viewer)
         }
-        .sheet(isPresented: $claimsBadge) {
+        .popupSheet(isPresented: $claimsBadge) {
             ProfileBadgeClaimView(account: account) { await reload() }
         }
-        .sheet(isPresented: $showsHelp) {
+        .popupSheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "О значках", paragraphs: [
                 "Значки можно получать за просмотр аниме, участие в событиях и конкурсах, а также по коду или ссылке.",
                 "Установленный значок отображается рядом с никнеймом. Закрепление на витрине — отдельное действие; на ней можно разместить до трёх значков."
@@ -325,7 +325,7 @@ struct ProfileBadgeCategoryView: View {
         .onChange(of: env.session.viewerKey) { _, current in
             if viewer != current { paginator = nil; detail = nil }
         }
-        .sheet(item: $detail) { badge in
+        .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model, selecting: selecting, viewer: viewer)
         }
     }
@@ -589,7 +589,7 @@ struct ProfileBadgePreviewGrid: View {
             }
         }
         .padding(.horizontal)
-        .sheet(item: $detail) { badge in
+        .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model, viewer: viewer)
                 .task { if let viewer { await model.load(profileID: profileID, session: env.session, viewer: viewer) } }
         }

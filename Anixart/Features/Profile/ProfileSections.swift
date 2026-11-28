@@ -103,7 +103,7 @@ struct ProfileActivitySection: View {
                 }
             }
         }
-        .sheet(isPresented: $showsHelp) {
+        .popupSheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "Динамика просмотра", paragraphs: [
                 "Динамика просмотра серий за текущий день станет доступна только на следующий день."
             ])

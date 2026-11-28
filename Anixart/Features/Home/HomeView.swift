@@ -52,10 +52,10 @@ struct HomeView: View {
             .navigationDestination(isPresented: $isShowingSearch) {
                 HomeSearchView()
             }
-            .sheet(isPresented: $isShowingSettings) {
+            .popupSheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
-            .sheet(isPresented: $isShowingDefaultTab) {
+            .popupSheet(isPresented: $isShowingDefaultTab) {
                 HomeDefaultTabSheet(preferences: preferences)
             }
             .task(id: env.session.viewerKey) {
@@ -120,7 +120,7 @@ struct HomeView: View {
                 }
             }
         }
-        .sheet(isPresented: $isShowingTabSettings) {
+        .popupSheet(isPresented: $isShowingTabSettings) {
             CustomTabSettingsView(
                 current: preferences.customFilter ?? CustomTabFilter(),
                 onApply: {
@@ -220,12 +220,12 @@ struct HomeSearchView: View {
                 .disabled(model?.hasCurrentViewer != true)
             }
         }
-        .sheet(isPresented: $isShowingFilter) {
+        .popupSheet(isPresented: $isShowingFilter) {
             if let model {
                 FilterSheet(current: model.filter, onApply: { model.apply(filter: $0) }, onReset: { model.resetFilter() })
             }
         }
-        .sheet(isPresented: voiceSearchPresentationBinding(model)) {
+        .popupSheet(isPresented: voiceSearchPresentationBinding(model)) {
             if let input = model?.voiceInput {
                 VoiceSearchSheet(model: input, onCancel: { model?.closeVoiceSearch(ifCurrent: input) },
                                  onRetry: { model?.retryVoiceSearch(ifCurrent: input) })

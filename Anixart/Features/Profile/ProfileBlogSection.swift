@@ -69,7 +69,7 @@ struct ProfileBlogSection: View {
             ProfileBlogUpgradeDialog(score: profile.ratingScore ?? 0,
                                      minimum: ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles))
         }
-        .sheet(isPresented: $showsCreateInfo) {
+        .popupSheet(isPresented: $showsCreateInfo) {
             // Do not create a blog merely by opening this information.
             ProfileHelpSheet(title: "Добавить запись", paragraphs: [
                 "Просмотр записей доступен. Создание и редактирование записей в клиенте iOS пока не поддерживаются.",

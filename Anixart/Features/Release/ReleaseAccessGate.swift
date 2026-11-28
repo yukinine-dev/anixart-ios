@@ -53,7 +53,7 @@ private struct ReleaseAccessGate: ViewModifier {
             }
         }
         .task(id: needsConfirmation) { showsConfirmation = needsConfirmation }
-        .sheet(isPresented: $showsConfirmation) {
+        .popupSheet(isPresented: $showsConfirmation) {
             ScrollView {
                 VStack(spacing: 20) {
                     ReleaseAdultWarningArtwork()

@@ -75,7 +75,7 @@ struct ReleaseDetailView: View {
         // scrolls; Android has nothing there, so switch that edge effect off.
         .modifier(HideTopScrollEdgeEffect())
         .refreshable { await model?.load() }
-        .sheet(isPresented: $isShowingTitles) {
+        .popupSheet(isPresented: $isShowingTitles) {
             if let release = model?.release { ReleaseTitlesView(release: release) }
         }
         .fullScreenCover(item: $screenshotGallery) { presentation in
@@ -150,13 +150,13 @@ struct ReleaseDetailView: View {
             AnyView(detailBottom(release, model: model))
         }
         .padding(.bottom, Theme.Spacing.section)
-        .sheet(isPresented: $isShowingListPicker) {
+        .popupSheet(isPresented: $isShowingListPicker) {
             ListPickerSheet(current: release.listStatus) { status in
                 Task { await model.setList(status) }
             }
             .disabled(!model.hasCurrentViewer || model.isPerformingAction)
         }
-        .sheet(isPresented: $isShowingRating) {
+        .popupSheet(isPresented: $isShowingRating) {
             RatingSheet(
                 current: release.validatedYourVote,
                 distribution: release,
@@ -165,11 +165,11 @@ struct ReleaseDetailView: View {
             )
             .disabled(!model.hasCurrentViewer || model.isPerformingAction)
         }
-        .sheet(isPresented: $isShowingCollectionPicker) {
+        .popupSheet(isPresented: $isShowingCollectionPicker) {
             AddToCollectionSheet(releaseID: release.id, viewer: viewer)
         }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
-        .sheet(item: $inlineReply) { comment in
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $inlineReply) { comment in
             CommentsView(
                 releaseID: release.id,
                 releaseTitle: release.displayTitle,
@@ -372,7 +372,7 @@ struct ReleaseDetailView: View {
             .buttonStyle(.plain)
 
             Button { isShowingCollectionPicker = true } label: {
-                tileLabel(icon: "rectangle.stack.badge.plus", title: "В коллекцию", color: nil)
+                tileLabel(icon: "CollectionAdd", isAsset: true, title: "В коллекцию", color: nil)
             }
             .buttonStyle(.plain)
             .disabled(viewer != env.session.viewerKey)
@@ -381,9 +381,13 @@ struct ReleaseDetailView: View {
         .padding(.top, Theme.Spacing.row)
     }
 
-    private func tileLabel(icon: String, title: String, color: Color?) -> some View {
+    private func tileLabel(icon: String, isAsset: Bool = false, title: String, color: Color?) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.ax(.title3)).frame(height: 28)
+            Group {
+                if isAsset { Image(icon).resizable().scaledToFit().frame(width: 28, height: 28) }
+                else { Image(systemName: icon).font(.ax(.title3)) }
+            }
+            .frame(height: 28)
             Text(title).font(.ax(.footnote, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                 .padding(.horizontal, 8)
         }

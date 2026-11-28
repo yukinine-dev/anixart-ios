@@ -6,7 +6,7 @@ enum FeedRoute: Hashable {
     case articleID(Int)
     case channel(Channel)
     case profile(Int)
-    case comments(Int)
+    case comments(Int, authorID: Int? = nil)
     case voters(Int)
     case reposts(Int)
     case channelSearch(String, isBlog: Bool)
@@ -51,8 +51,9 @@ struct FeedDestinationView: View {
         case .articleID(let id): ProfileArticleView(articleID: id, viewer: context.viewer)
         case .channel(let channel): ProfileChannelView(channelID: channel.id, preloaded: channel, viewer: context.viewer)
         case .profile(let id): ProfileView(profileID: id, viewer: context.viewer)
-        case .comments(let id):
-            ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: id), viewer: context.viewer)
+        case .comments(let id, let authorID):
+            ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: id), viewer: context.viewer,
+                                          authorProfileID: authorID)
         case .voters(let id): ProfileVotersView(source: .article(id), viewer: context.viewer)
         case .reposts(let id): ProfileArticleRepostsView(articleID: id, viewer: context.viewer)
         case .channelSearch(let query, let isBlog):

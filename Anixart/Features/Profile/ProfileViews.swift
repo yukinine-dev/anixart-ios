@@ -143,6 +143,18 @@ struct ProfileView: View {
             if ownsProfile { searchHeader }
         }
         .toolbar(ownsProfile ? .hidden : .visible, for: .navigationBar)
+        .toolbar {
+            if !ownsProfile {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        searchViewer = model.viewerKey
+                        isShowingSearch = true
+                    } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Поиск пользователей")
+                    .disabled(!hasCurrentViewer)
+                }
+            }
+        }
         // The header colours run under the bar, which stays clear and untitled as on Android.
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle("")
@@ -176,9 +188,9 @@ struct ProfileView: View {
         .navigationDestination(isPresented: $isShowingLoginHistory) {
             ProfileLoginHistoryView(profileID: profileID, viewer: loginHistoryViewer)
         }
-        .sheet(isPresented: $isShowingSettings) { SettingsView() }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
-        .sheet(item: $installedBadge.detail) { presentation in
+        .popupSheet(isPresented: $isShowingSettings) { SettingsView() }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $installedBadge.detail) { presentation in
             installedBadge.sheet(for: presentation)
                 .task {
                     await installedBadge.badges.load(profileID: presentation.profileID, session: env.session,
@@ -186,14 +198,14 @@ struct ProfileView: View {
                 }
         }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
-        .sheet(isPresented: $showsReputation) { ProfileReputationHelpView(score: profile?.ratingScore ?? 0) }
-        .sheet(isPresented: $showsStatusEditor) {
+        .popupSheet(isPresented: $showsReputation) { ProfileReputationHelpView(score: profile?.ratingScore ?? 0) }
+        .popupSheet(isPresented: $showsStatusEditor) {
             NavigationStack {
                 ProfileStatusEditorView(initialStatus: profile?.status ?? "", account: model.viewerAccount)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { showsStatusEditor = false } } }
             }
         }
-        .sheet(isPresented: $showsAvatarEditor) {
+        .popupSheet(isPresented: $showsAvatarEditor) {
             NavigationStack {
                 ProfilePhotoEditorView(kind: .avatar, profileID: profileID, account: model.viewerAccount,
                                        initialAction: avatarEditorAction)
@@ -1127,7 +1139,7 @@ struct ProfileListView: View {
         .onChange(of: env.session.viewerKey) { _, current in
             if viewer != current { paginator = nil; actions = nil; randomRelease = nil; randomError = nil }
         }
-        .sheet(item: $actions) { ProfileReleaseActionsSheet(target: $0) }
+        .popupSheet(item: $actions) { ProfileReleaseActionsSheet(target: $0) }
         .navigationDestination(item: $randomRelease) { ReleaseDetailView(releaseID: $0.id, preloaded: $0, viewer: viewer) }
     }
 
@@ -1273,8 +1285,8 @@ struct ProfileVotesView: View {
             releaseActions = nil
             unratedPreview.reset()
         }
-        .sheet(item: $releaseActions) { ProfileReleaseActionsSheet(target: $0) }
-        .sheet(item: $rating) { request in
+        .popupSheet(item: $releaseActions) { ProfileReleaseActionsSheet(target: $0) }
+        .popupSheet(item: $rating) { request in
             RatingSheet(current: request.release.profileRating, distribution: request.release,
                          onVote: { score in Task { await vote(request, score: score) } },
                          onRemove: { Task { await vote(request, score: nil) } })
