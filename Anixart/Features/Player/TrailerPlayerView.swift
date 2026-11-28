@@ -14,12 +14,21 @@ enum TrailerPage {
     }
 
     static func page(for url: URL) -> Page {
-        if let id = youTubeID(url) {
-            return Page(html: document(youTubeBody(id)), baseURL: URL(string: "https://youtube.com"))
+        let frame: URL
+        if let id = youTubeID(url), let embed = URL(string: "https://www.youtube.com/embed/\(id)?playsinline=1&autoplay=1&rel=0") {
+            frame = embed
+        } else {
+            // The API hands out `http://` player links; the frame is loaded over TLS.
+            frame = secure(url)
         }
-        // The API hands out `http://` player links; the frame is loaded over TLS.
-        return Page(html: document("<iframe src=\"\(escaped(secure(url).absoluteString))\" allow=\"autoplay; fullscreen\" allowfullscreen></iframe>"),
-                    baseURL: URL(string: "https://vk.com"))
+        let body = "<iframe src=\"\(escaped(frame.absoluteString))\" referrerpolicy=\"strict-origin-when-cross-origin\" "
+            + "allow=\"autoplay; encrypted-media; fullscreen; picture-in-picture\" allowfullscreen></iframe>"
+        return Page(html: document(body), baseURL: AnixartEnvironment.webBaseURL)
+    }
+
+    /// The public watch page of a YouTube link, for opening outside the app.
+    static func watchURL(_ url: URL) -> URL? {
+        youTubeID(url).flatMap { URL(string: "https://www.youtube.com/watch?v=\($0)") }
     }
 
     /// The eleven-character video id of a `youtu.be`, `/embed/`, `/shorts/` or `watch?v=` link.
@@ -57,23 +66,6 @@ enum TrailerPage {
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
 
-    private static func youTubeBody(_ id: String) -> String {
-        """
-        <div id="player"></div>
-        <script src="https://www.youtube.com/iframe_api"></script>
-        <script>
-          var player;
-          function onYouTubeIframeAPIReady() {
-            player = new YT.Player("player", {
-              width: "100%", height: "100%", videoId: "\(id)",
-              playerVars: { autoplay: 1, playsinline: 1, controls: 1, rel: 1, iv_load_policy: 3 },
-              events: { onReady: function (event) { event.target.playVideo(); } }
-            });
-          }
-        </script>
-        """
-    }
-
     private static func document(_ body: String) -> String {
         """
         <!DOCTYPE html>
@@ -81,7 +73,7 @@ enum TrailerPage {
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
         <style>
           html, body { margin: 0; width: 100%; height: 100%; background: #000; }
-          iframe { position: absolute; top: 0; left: 0; width: 100% !important; height: 100% !important; border: 0; }
+          iframe { position: absolute; top: 50%; left: 0; width: 100vw; height: 56.25vw; transform: translateY(-50%); border: 0; }
         </style>
         </head><body>
         \(body)

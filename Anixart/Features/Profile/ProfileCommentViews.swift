@@ -523,8 +523,9 @@ struct ProfileCommentRow: View {
                     Text(comment.message ?? "").font(.ax(.body)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let episode = comment.postedAtEpisode, episode > 0 {
-                    Text("На момент выхода \(episode) серии").font(.ax(.caption)).foregroundStyle(.secondary)
+                if let episode = comment.postedAtEpisode, episode >= 0, (contextCategory ?? comment.category) == .releases {
+                    Text(episode == 0 ? "На момент анонса" : "На момент выхода \(episode) серии")
+                        .font(.ax(.caption)).foregroundStyle(.secondary)
                 }
                 if comment.isDeleted != true {
                     HStack(spacing: 14) {

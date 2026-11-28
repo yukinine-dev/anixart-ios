@@ -261,7 +261,7 @@ struct ProfileArticleView: View {
                             }.font(.ax(.headline))
                         }
                         if channel.isVerified == true {
-                            Image(systemName: "checkmark.seal.fill").font(.ax(.subheadline)).foregroundStyle(Theme.accent)
+                            VerifiedMark(size: 18)
                         }
                         CommentAuthorBadge(url: channel.badgeUrl, type: channel.badgeType, name: channel.badgeName)
                     }
@@ -405,12 +405,16 @@ struct ProfileArticleBlockView: View {
             if let onOpenMedia { onOpenMedia(index) }
             else { gallery = ProfileGalleryPresentation(urls: files.compactMap { AnixartURL.image($0.url) }, initialIndex: index) }
         } label: {
-            CachedAsyncImage(url: AnixartURL.image(file.url), maxPixelSize: large ? 1200 : 600) { $0.resizable().scaledToFill() } placeholder: {
-                Rectangle().fill(.quaternary).overlay { ProgressView() }
-            }
-            .aspectRatio(large ? mediaRatio(file) : 1.35, contentMode: .fit)
-            .clipped()
-            .pinchToZoom()
+            Color.clear
+                .aspectRatio(large ? mediaRatio(file) : 1.35, contentMode: .fit)
+                .overlay {
+                    CachedAsyncImage(url: AnixartURL.image(file.url), maxPixelSize: large ? 1200 : 600) { $0.resizable().scaledToFill() } placeholder: {
+                        Rectangle().fill(.quaternary).overlay { ProgressView() }
+                    }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .pinchToZoom()
         }
         .buttonStyle(.plain).accessibilityLabel("Открыть изображение \(index + 1)")
     }

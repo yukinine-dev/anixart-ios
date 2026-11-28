@@ -250,14 +250,11 @@ struct ReleaseDetailView: View {
                 ratingSection(release, model: model)
             }
 
-            if release.isAnnouncement {
-                // An unreleased title has no bar of list statuses on Android, just how
-                // many people plan to watch it.
-                if let planned = release.planCount, planned > 0 {
+            if release.listDistribution.contains(where: { $0.count > 0 }) {
+                if release.isAnnouncement {
                     sectionRule
-                    plannedSection(planned)
+                    SectionHeader(title: "Списки").padding(.bottom, Theme.Spacing.row)
                 }
-            } else if release.listDistribution.contains(where: { $0.count > 0 }) {
                 listsSection(release).padding(.top, 4)
             }
     }
@@ -803,7 +800,10 @@ struct ReleaseDetailView: View {
         // An airing release has no «Просмотрено» on Android (assumed from two ongoing titles: its count
         // exists on the server but is not drawn), so it is dropped from the bar and the legend.
         let isAiring = release.resolvedStatusId == AiringStatus.ongoing.rawValue
-        let distribution = release.listDistribution.filter { !(isAiring && $0.status == .completed) }
+        // An announcement has nothing to watch yet, so Android leaves out both
+        // «Смотрю» and «Просмотрено» there.
+        let hidden: Set<ProfileListStatus> = release.isAnnouncement ? [.watching, .completed] : (isAiring ? [.completed] : [])
+        let distribution = release.listDistribution.filter { !hidden.contains($0.status) }
         let total = max(1, distribution.reduce(0) { $0 + $1.count })
         return VStack(alignment: .leading, spacing: Theme.Spacing.row) {
             HStack {
@@ -858,40 +858,6 @@ struct ReleaseDetailView: View {
             else if donorTotal > 0 { widths[index] -= deficit * widths[index] / donorTotal }
         }
         return widths.map { max(0, $0) }
-    }
-
-    /// «31 145 пользователей планируют смотреть этот релиз» with the ticking clock.
-    private func plannedSection(_ planned: Int) -> some View {
-        let verb = Self.plannedVerb(planned)
-        return VStack(alignment: .leading, spacing: Theme.Spacing.row) {
-            SectionHeader(title: "В списках у людей")
-            HStack(spacing: 14) {
-                TickingClock().frame(width: 34, height: 34).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(Format.exact(planned)) \(verb.noun) \(verb.verb)")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(palette.accent.color)
-                        .contentTransition(.numericText())
-                        .animation(.default, value: planned)
-                    Text("смотреть этот релиз")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    private static func plannedVerb(_ count: Int) -> (noun: String, verb: String) {
-        let tens = count % 100, ones = count % 10
-        if (11...14).contains(tens) { return ("пользователей", "планируют") }
-        switch ones {
-        case 1: return ("пользователь", "планирует")
-        case 2...4: return ("пользователя", "планируют")
-        default: return ("пользователей", "планируют")
-        }
     }
 
     @ViewBuilder
@@ -1318,54 +1284,33 @@ struct StarRatingRow: View {
     }
 }
 
-/// A related release, as the Android list draws it: poster, title, then the year,
-/// the score and a filled category chip; the row of the open release says «Вы здесь»
-/// on the right behind a thin divider.
+/// One franchise part: poster, title, then «Сериал · 2026», or «Вы здесь · 2027» for the
+/// open release; the others carry a chevron.
 @MainActor
 struct RelatedReleaseRow: View {
     let release: Release
     var isCurrent = false
 
+    private var detail: String {
+        [isCurrent ? "Вы здесь" : release.category?.name, release.year]
+            .compactMap { value in value.flatMap { $0.isEmpty ? nil : $0 } }
+            .joined(separator: " · ")
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.row) {
-            ReleasePoster(url: release.posterURL, width: 52)
+        HStack(alignment: .center, spacing: 16) {
+            ReleasePoster(url: release.posterURL, width: 48, cornerRadius: 10, aspectRatio: 2.0 / 3.0)
             VStack(alignment: .leading, spacing: 6) {
                 Text(release.displayTitle)
-                    .font(.ax(fixed: 15))
+                    .font(.ax(.body, .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                FlowRow(spacing: 8) {
-                    // The chip carries 4pt of vertical padding; the plain items carry
-                    // the same so every item in the line is one height and aligns.
-                    if let year = release.year, !year.isEmpty {
-                        Text("\(year) год").font(.ax(fixed: 14)).foregroundStyle(.secondary)
-                            .padding(.vertical, 4)
-                    }
-                    if let rating = release.ratingText {
-                        HStack(spacing: 3) {
-                            Text("•").foregroundStyle(.secondary)
-                            Text(rating).font(.ax(fixed: 14)).foregroundStyle(.secondary)
-                            Image(systemName: "star.fill").font(.ax(fixed: 12)).foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    if let category = release.category?.name, !category.isEmpty {
-                        Text(category)
-                            .font(.ax(fixed: 14))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                }
+                Text(detail).font(.ax(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if isCurrent {
-                HStack(spacing: 14) {
-                    Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 44)
-                    Text("Вы\nздесь").font(.ax(fixed: 14)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                }
+            if !isCurrent {
+                Image(systemName: "chevron.right").font(.ax(.footnote, .semibold)).foregroundStyle(.secondary)
             }
         }
         .contentShape(Rectangle())
@@ -1383,27 +1328,6 @@ private struct HideTopScrollEdgeEffect: ViewModifier {
         #else
         content
         #endif
-    }
-}
-
-/// The clock beside «пользователей планируют»: a face with a minute hand that
-/// sweeps round and a fixed hour hand.
-struct TickingClock: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let minute = t.truncatingRemainder(dividingBy: 6) / 6 * 360    // one lap every 6 seconds
-            ZStack {
-                Circle().stroke(Color.secondary, lineWidth: 2.5)
-                // The hour hand stays put; only the minute hand moves.
-                Capsule().fill(Color.secondary).frame(width: 2.5, height: 10)
-                    .offset(y: -5).rotationEffect(.degrees(-30))
-                Capsule().fill(Color.secondary).frame(width: 2.5, height: 13)
-                    .offset(y: -6.5).rotationEffect(.degrees(minute))
-            }
-        }
     }
 }
 

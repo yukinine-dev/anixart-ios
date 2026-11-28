@@ -149,8 +149,16 @@ struct ProfileBadgeLottieView: UIViewRepresentable {
         view.animateLayoutChangesWithCurrentCoreAnimationContext = false
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         ProfileBadgePlayback.update(view, animation: animation, isAnimating: isAnimating)
         return view
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: LottieAnimationView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 22, height: 22))
     }
 
     func updateUIView(_ view: LottieAnimationView, context: Context) {

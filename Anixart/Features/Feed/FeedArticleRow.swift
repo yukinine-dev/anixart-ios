@@ -84,7 +84,7 @@ struct FeedArticleRow: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
                                 Text(channel.title ?? "Канал").font(.ax(.subheadline, .medium)).lineLimit(1)
-                                if channel.isVerified == true { Image(systemName: "checkmark.seal.fill").font(.ax(.caption)).foregroundStyle(Theme.accent) }
+                                if channel.isVerified == true { VerifiedMark(size: 16) }
                                 CommentAuthorBadge(url: channel.badgeUrl, type: channel.badgeType, name: channel.badgeName)
                             }
                             if let timestamp = article.creationDate, timestamp > 0 {

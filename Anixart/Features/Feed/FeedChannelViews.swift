@@ -177,7 +177,7 @@ struct FeedChannelRows: View {
                                 HStack(spacing: 6) {
                                     Text(channel.title ?? "Канал").font(.ax(.title3)).lineLimit(1)
                                     if channel.isVerified == true {
-                                        Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.newBadge)
+                                        VerifiedMark(size: 20)
                                     }
                                 }
                                 Text(Plural.subscribers(channel.subscriberCount ?? 0))

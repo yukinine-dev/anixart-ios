@@ -144,7 +144,7 @@ struct ProfileFriendRow: View {
         HStack(spacing: 14) {
             Avatar(url: profile.avatarURL, size: 44, isOnline: profile.isOnline == true)
             Text(profile.displayLogin).font(.ax(.body)).foregroundStyle(.primary)
-            if profile.isVerified == true { Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.accent) }
+            if profile.isVerified == true { VerifiedMark(size: 20) }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 6)

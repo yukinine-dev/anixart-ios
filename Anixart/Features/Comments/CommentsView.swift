@@ -274,7 +274,7 @@ struct CommentRow: View {
                 HStack(spacing: 8) {
                     profileLink { Text(comment.authorLogin).font(.ax(.body, .medium)).lineLimit(1) }
                     if comment.profile?.isVerified == true {
-                        Image(systemName: "checkmark.seal.fill").font(.ax(.subheadline)).foregroundStyle(Theme.newBadge)
+                        VerifiedMark(size: 20)
                     }
                     if comment.profile?.isSponsor == true {
                         Image(systemName: "crown.fill").font(.ax(.subheadline)).foregroundStyle(Theme.sponsorGold)
@@ -327,8 +327,8 @@ struct CommentRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if let episode = comment.episodeAtPosting, episode > 0 {
-                    Text("На момент выхода \(episode) серии")
+                if let episode = comment.episodeAtPosting, episode >= 0 {
+                    Text(episode == 0 ? "На момент анонса" : "На момент выхода \(episode) серии")
                         .font(.ax(.caption))
                         .foregroundStyle(.secondary)
                 }

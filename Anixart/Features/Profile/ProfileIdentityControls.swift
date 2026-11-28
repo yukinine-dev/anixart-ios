@@ -11,25 +11,20 @@ enum ProfileReputationCopy {
 @MainActor
 struct ProfileReputationBadge: View {
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let login: String
     let score: Int
     let isOwn: Bool
     let viewer: ProfileViewerKey?
     @Binding var infoPresentation: ProfileInfoPresentation?
     let onOwnInfo: () -> Void
+    @State private var showsHint = false
 
     var body: some View {
         Button {
             guard viewer == env.session.viewerKey else { return }
-            if infoPresentation != nil { infoPresentation = nil; return }
+            infoPresentation = nil
             if isOwn { onOwnInfo() }
-            else {
-                infoPresentation = ProfileInfoPresentation(source: .reputation, kind: ProfileInfoPresentationPolicy.kind(
-                    horizontal: horizontalSizeClass, vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
-            }
+            else { showsHint.toggle() }
         } label: {
             Text("\(score)")
                 .font(.ax(.subheadline, .medium)).monospacedDigit()
@@ -40,11 +35,8 @@ struct ProfileReputationBadge: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Уровень репутации \(login): \(score)")
-        .profileInfoPresentation($infoPresentation, source: .reputation, title: "Репутация пользователя") {
-            Text(ProfileReputationCopy.foreign(login: login, score: score))
-                .font(.ax(.body)).fixedSize(horizontal: false, vertical: true)
-        }
-        .onChange(of: env.session.viewerKey) { _, current in if viewer != current { infoPresentation = nil } }
+        .calloutBubble(isPresented: $showsHint, text: "Уровень репутации пользователя")
+        .onChange(of: env.session.viewerKey) { _, current in if viewer != current { showsHint = false } }
     }
 }
 

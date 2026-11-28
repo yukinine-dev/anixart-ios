@@ -97,7 +97,7 @@ struct ProfileChannelRow: View {
                 Text("Подписчиков: \(Format.count(channel.subscriberCount))")
                     .font(.ax(.caption)).foregroundStyle(.secondary)
             }
-            if channel.isVerified == true { Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.accent) }
+            if channel.isVerified == true { VerifiedMark(size: 20) }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 6)

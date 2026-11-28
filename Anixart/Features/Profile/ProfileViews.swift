@@ -262,10 +262,7 @@ struct ProfileView: View {
                     .buttonStyle(.plain)
                 } else { Text(profile.displayLogin).font(.ax(.title2, .bold)) }
                 if profile.isVerified ?? false {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityLabel("Подтверждённый профиль")
+                    VerifiedMark(size: 22, explains: true)
                 }
                 if let badge = profile.selectedBadge {
                     Button {
@@ -883,13 +880,8 @@ struct Avatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: ProfileAvatarVisibility.self,
-                                       value: geometry.frame(in: .global).intersects(UIScreen.main.bounds))
-            }
-        }
-        .onPreferenceChange(ProfileAvatarVisibility.self) { isVisible = $0 }
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .overlay(alignment: .bottomTrailing) {
             if isOnline {
                 Circle()
@@ -1146,11 +1138,6 @@ struct ProfileListView: View {
             if !ProfileRequestFailure.isCancellation(error) { randomError = Paginator<Release>.message(for: error) }
         }
     }
-}
-
-private struct ProfileAvatarVisibility: PreferenceKey {
-    static var defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 /// Everything the profile has voted on.

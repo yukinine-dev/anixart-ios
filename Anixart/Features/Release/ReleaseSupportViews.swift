@@ -366,7 +366,21 @@ struct WebPlayerSheet: View {
     var body: some View {
         TrailerPlayerView(url: url)
             .accessibilityLabel(title)
-            .ignoresSafeArea(edges: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 14) {
+                    Text(title).font(.ax(.headline)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
+                    if let watch = TrailerPage.watchURL(url) {
+                        Link(destination: watch) {
+                            Label("Открыть в YouTube", systemImage: "arrow.up.forward.app")
+                                .font(.ax(.subheadline, .semibold)).foregroundStyle(.black)
+                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .background(Color(white: 0.88), in: Capsule())
+                        }
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 28)
+            }
             .background(.black)
             .overlay(alignment: .topLeading) {
                 Button {
