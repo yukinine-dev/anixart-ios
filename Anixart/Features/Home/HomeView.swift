@@ -6,6 +6,8 @@ import AnixartKit
 @MainActor
 struct HomeView: View {
     @Environment(AppEnvironment.self) private var env
+    /// Grows each time the search button beside the bottom bar is tapped.
+    var searchRequest = 0
 
     @State private var preferences = HomePreferences()
     @State private var selection: HomeTab?
@@ -23,9 +25,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !headerHidden {
-                    header.transition(.move(edge: .top).combined(with: .opacity))
-                }
+                header.collapsible(headerHidden)
                 tabStrip.floatingStrip()
                 ContinueWatchingCard()
 
@@ -47,6 +47,7 @@ struct HomeView: View {
                     }
                 }
             }
+            .onChange(of: searchRequest) { _, _ in isShowingSearch = true }
             .collapsesHeader($headerHidden)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) {
@@ -68,7 +69,7 @@ struct HomeView: View {
     // MARK: - Header
 
     private var header: some View {
-        BrowsingHeader(onSettings: { isShowingSettings = true }, onSearch: { isShowingSearch = true })
+        BrowsingHeader(onSettings: { isShowingSettings = true })
     }
 
     // MARK: - Tabs

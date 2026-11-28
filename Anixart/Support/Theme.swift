@@ -15,6 +15,15 @@ enum Theme {
     static var popupBackground: Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
     }
+    /// The bottom bar pill and its search button.
+    static var barSurface: Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: 1) : UIColor(white: 0.93, alpha: 1) })
+    }
+    /// A card over a tinted sheet: dark enough to read on, thin enough that the tint
+    /// behind it still shows.
+    static var cardOnTint: Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 1, alpha: 0.65) })
+    }
     /// The comment field panel: dark grey rather than the black page.
     static var composerBackground: Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.12, alpha: 1) : UIColor(white: 0.94, alpha: 1) })

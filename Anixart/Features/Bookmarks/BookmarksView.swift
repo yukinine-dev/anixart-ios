@@ -64,10 +64,8 @@ struct BookmarksView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !headerHidden {
-                    BrowsingHeader(onSettings: { isShowingSettings = true })
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                BrowsingHeader(onSettings: { isShowingSettings = true })
+                    .collapsible(headerHidden)
                 Group {
                     if env.session.isSignedIn {
                         signedInContent

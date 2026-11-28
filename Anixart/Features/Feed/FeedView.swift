@@ -20,10 +20,8 @@ struct FeedView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                if !headerHidden {
-                    BrowsingHeader(onSettings: { showsSettings = true }, onSearch: { showsSearch = true })
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                BrowsingHeader(onSettings: { showsSettings = true }, onSearch: { showsSearch = true })
+                    .collapsible(headerHidden)
                 HStack(spacing: 0) { tabs.floatingStrip(); Spacer(minLength: 0) }
                 Group {
                     if let model, model.hasCurrentViewer {

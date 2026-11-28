@@ -7,6 +7,10 @@ struct RootView: View {
     @State private var selection: Tab = RootView.initialTab()
     @AppStorage(DeviceAppearancePreferenceKey.hidesTabLabels) private var hidesTabLabels = false
     @State private var homeNavigationRevision = 0
+    /// Sections are built when first opened and then kept, so each keeps its place.
+    @State private var visited: Set<Tab> = []
+    @State private var homeSearchRequest = 0
+    @State private var isKeyboardShown = false
 
     enum Tab: Hashable, CaseIterable {
         // Four root sections (the beta moved Профиль behind the avatar); search and catalogue
@@ -76,42 +80,37 @@ struct RootView: View {
         }
     }
 
-    /// Four sections, which the system centres in the bar.
-    @ViewBuilder
+    /// All sections share one place; the bar below them is the app's own.
     private var tabs: some View {
-        #if compiler(>=6.0)
-        if #available(iOS 18.0, *) {
-            TabView(selection: $selection) {
-                SwiftUI.Tab(value: Tab.home) { tabContent(.home) } label: { tabLabel(.home) }
-                SwiftUI.Tab(value: Tab.discover) { tabContent(.discover) } label: { tabLabel(.discover) }
-                SwiftUI.Tab(value: Tab.bookmarks) { tabContent(.bookmarks) } label: { tabLabel(.bookmarks) }
-                SwiftUI.Tab(value: Tab.feed) { tabContent(.feed) } label: { tabLabel(.feed) }
+        VStack(spacing: 0) {
+            ZStack {
+                ForEach(Tab.allCases, id: \.self) { tab in
+                    if tab == selection || visited.contains(tab) {
+                        tabContent(tab)
+                            .opacity(tab == selection ? 1 : 0)
+                            .zIndex(tab == selection ? 1 : 0)
+                            .allowsHitTesting(tab == selection)
+                            .accessibilityHidden(tab != selection)
+                    }
+                }
             }
-        } else {
-            legacyTabs
-        }
-        #else
-        legacyTabs
-        #endif
-    }
-
-    /// Icon and name, or the icon alone when «Скрывать подписи вкладок» is on.
-    @ViewBuilder
-    private func tabLabel(_ tab: Tab) -> some View {
-        if hidesTabLabels {
-            Label(tab.title, systemImage: tab.systemImage).labelStyle(.iconOnly)
-        } else {
-            Label(tab.title, systemImage: tab.systemImage)
-        }
-    }
-
-    private var legacyTabs: some View {
-        TabView(selection: $selection) {
-            ForEach(Tab.allCases, id: \.self) { tab in
-                tabContent(tab)
-                    .tabItem { tabLabel(tab) }
-                    .tag(tab)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !isKeyboardShown {
+                BottomBar(selection: $selection, hidesLabels: hidesTabLabels,
+                          onReselect: { TabReselect.perform() },
+                          onSearch: { homeSearchRequest += 1 })
             }
+        }
+        .onAppear { visited.insert(selection) }
+        .onChange(of: selection) { previous, current in
+            visited.insert(previous)
+            visited.insert(current)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isKeyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isKeyboardShown = false
         }
     }
 
@@ -130,7 +129,7 @@ struct RootView: View {
     @ViewBuilder
     private func tabContent(_ tab: Tab) -> some View {
         switch tab {
-        case .home: HomeView().id(homeNavigationRevision)
+        case .home: HomeView(searchRequest: homeSearchRequest).id(homeNavigationRevision)
         case .discover: DiscoverView()
         case .bookmarks: BookmarksView()
         case .feed: FeedView()

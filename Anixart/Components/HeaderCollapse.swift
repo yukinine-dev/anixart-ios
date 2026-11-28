@@ -31,5 +31,14 @@ private struct CollapsesHeader: ViewModifier {
 }
 
 extension View {
+    /// Folds a top panel away without removing it from the page.
+    func collapsible(_ isHidden: Bool) -> some View {
+        frame(maxHeight: isHidden ? 0 : nil, alignment: .bottom)
+            .clipped()
+            .opacity(isHidden ? 0 : 1)
+            .allowsHitTesting(!isHidden)
+            .accessibilityHidden(isHidden)
+    }
+
     func collapsesHeader(_ isHidden: Binding<Bool>) -> some View { modifier(CollapsesHeader(isHidden: isHidden)) }
 }

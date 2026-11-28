@@ -65,7 +65,7 @@ struct SelectionChipBackground<S: InsettableShape>: View {
     let namespace: Namespace.ID
 
     var body: some View {
-        shape.strokeBorder(.quaternary, lineWidth: 1)
+        shape.fill(Color.clear)
             .background {
                 if isSelected {
                     shape.fill(color)

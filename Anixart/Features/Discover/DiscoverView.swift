@@ -21,10 +21,8 @@ struct DiscoverView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !headerHidden {
-                    BrowsingHeader(onSettings: { isShowingSettings = true }, onSearch: { isShowingSearch = true })
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                BrowsingHeader(onSettings: { isShowingSettings = true })
+                    .collapsible(headerHidden)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                         if let model, model.hasCurrentViewer, !model.banners.isEmpty {
