@@ -6,6 +6,9 @@ private struct CalloutBubble: ViewModifier {
     @Binding var isPresented: Bool
     let text: String
 
+    /// Measured on the Android tooltip.
+    private static let fill = Color(red: 73 / 255, green: 68 / 255, blue: 88 / 255)
+
     func body(content: Content) -> some View {
         content.popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             Text(text)
@@ -13,8 +16,10 @@ private struct CalloutBubble: ViewModifier {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .frame(maxWidth: 240)
+                .frame(maxWidth: 260)
+                .foregroundStyle(.white)
                 .presentationCompactAdaptation(.popover)
+                .presentationBackground(CalloutBubble.fill)
         }
     }
 }
@@ -35,7 +40,7 @@ struct VerifiedMark: View {
         if explains {
             Button { showsHint.toggle() } label: { mark }
                 .buttonStyle(.plain)
-                .calloutBubble(isPresented: $showsHint, text: "Официальная верифицированная страница")
+                .calloutBubble(isPresented: $showsHint, text: "Это официальная, верифицированная страница")
         } else {
             mark
         }

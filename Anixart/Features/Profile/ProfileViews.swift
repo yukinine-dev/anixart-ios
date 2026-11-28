@@ -303,23 +303,7 @@ struct ProfileView: View {
             .padding(.top, 2)
             .padding(.horizontal, 20)
 
-            // Roles the server gives some accounts (SMM, moderators and the like).
-            if let roles = profile.roles?.filter({ !($0.name ?? "").isEmpty }), !roles.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(roles.prefix(3)) { role in
-                        let color = ProfileRoleColor.color(role.color)
-                        Text(role.name ?? "")
-                            .font(.ax(.footnote, .semibold)).foregroundStyle(color)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(color.opacity(0.18), in: Capsule())
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-            }
-
-            // The status line, then the friends, in the Android order.
+            // The status line, the roles and the friends, in the Android order.
             if let status = profile.status, !status.isEmpty {
                 Button { if ownsProfile { showsStatusEditor = true } } label: { Text(status) }
                     .buttonStyle(.plain)
@@ -330,6 +314,19 @@ struct ProfileView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .padding(.top, 4)
+            }
+
+            // Roles the server gives some accounts (SMM, studios and the like).
+            if let roles = profile.roles?.filter({ !($0.name ?? "").isEmpty }), !roles.isEmpty {
+                let chips = HStack(spacing: 8) {
+                    ForEach(roles) { role in ProfileRoleChip(name: role.name ?? "", hex: role.color) }
+                }
+                .padding(.horizontal, 16)
+                ViewThatFits(in: .horizontal) {
+                    chips
+                    ScrollView(.horizontal, showsIndicators: false) { chips }
+                }
+                .padding(.top, 4)
             }
 
             // Android shows no friends block for someone without friends.
@@ -736,6 +733,22 @@ struct ProfileView: View {
     private func registered(_ profile: Profile) -> String? {
         guard let registerDate = profile.registerDate, registerDate > 0 else { return nil }
         return Format.date(Date(timeIntervalSince1970: TimeInterval(registerDate)))
+    }
+}
+
+/// A neutral pill with a dot in the role's colour.
+private struct ProfileRoleChip: View {
+    let name: String
+    let hex: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(ProfileRoleColor.color(hex)).frame(width: 9, height: 9)
+                .accessibilityHidden(true)
+            Text(name).font(.ax(.footnote, .semibold)).lineLimit(1).fixedSize()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color.primary.opacity(0.11), in: Capsule())
     }
 }
 

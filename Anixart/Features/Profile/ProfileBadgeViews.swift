@@ -530,8 +530,8 @@ struct ProfileBadgeTile: View {
     var body: some View {
         VStack(spacing: 10) {
             Color.clear
-                .aspectRatio(1, contentMode: .fit)
-                .overlay { ProfileBadgeImage(badge: badge, size: compact ? 66 : 84) }
+                .aspectRatio(compact ? 0.77 : 1, contentMode: .fit)
+                .overlay { ProfileBadgeImage(badge: badge, size: compact ? 50 : 84) }
                 .frame(maxWidth: 140)
                 .background(selected ? Color.primary.opacity(0.12) : Theme.cardOnTint, in: RoundedRectangle(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Theme.accent : ProfileBadgeStyle.color(badge.rarity).opacity(0.6), lineWidth: selected ? 2 : 1))
@@ -564,7 +564,8 @@ struct ProfileBadgeTile: View {
 
 enum ProfileBadgeGridLayout {
     static var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12, alignment: .top), count: 3)
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 16, alignment: .top),
+              count: ProfileBadgePreview.columnCount)
     }
 }
 
@@ -593,20 +594,24 @@ struct ProfileBadgePreviewGrid: View {
 
     private var preview: ProfileBadgePreview { ProfileBadgePreview(badges: badges, totalCount: totalCount) }
 
+    /// Every badge the profile came with: the way to the rest is the button under the
+    /// grid, so none gives up its place to a «ещё» tile.
+    private var shown: [Badge] { ProfileBadgePresentation.unique(badges) }
+
     var body: some View {
-        LazyVGrid(columns: ProfileBadgeGridLayout.columns, alignment: .leading, spacing: 20) {
-            ForEach(preview.badges) { badge in
-                Button { if viewer == env.session.viewerKey { detail = badge } } label: {
-                    ProfileBadgeTile(badge: badge, compact: true)
+        VStack(spacing: 18) {
+            LazyVGrid(columns: ProfileBadgeGridLayout.columns, alignment: .leading, spacing: 20) {
+                ForEach(shown) { badge in
+                    Button { if viewer == env.session.viewerKey { detail = badge } } label: {
+                        ProfileBadgeTile(badge: badge, compact: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
-            if preview.hasMore {
-                NavigationLink { ProfileBadgesView(profileID: profileID, viewer: viewer) } label: {
-                    ProfileBadgeMoreTile(remaining: preview.remainingCount)
-                }
-                .buttonStyle(.plain)
+            NavigationLink { ProfileBadgesView(profileID: profileID, viewer: viewer) } label: {
+                WideCardLabel(title: "Все значки · \(Format.count(preview.totalCount))")
             }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal)
         .popupSheet(item: $detail) { badge in
