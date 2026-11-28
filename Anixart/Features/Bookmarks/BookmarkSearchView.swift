@@ -15,7 +15,7 @@ struct BookmarkSearchView: View {
     @State private var opened: Release?
     @State private var isSearching = true
 
-    private struct Key: Hashable {
+    private struct Key: Equatable {
         let query: String
         let viewer: ProfileViewerKey
     }
