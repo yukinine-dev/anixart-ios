@@ -3,6 +3,7 @@ import AnixartKit
 
 @MainActor
 struct DiscoverView: View {
+    var searchRequest = 0
     @Environment(AppEnvironment.self) private var env
     @State private var model: DiscoverViewModel?
     @State private var isShowingSearch = false
@@ -38,6 +39,8 @@ struct DiscoverView: View {
                 .refreshable { await model?.load() }
             }
             .collapsesHeader($headerHidden)
+            .marksTabRoot()
+            .onChange(of: searchRequest) { _, _ in isShowingSearch = true }
             .navigationTitle("Обзор")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) { HomeSearchView() }

@@ -49,6 +49,14 @@ TYPE_OVERRIDE = {
     ("CollectionComment", "profile"): "ProfileCompact",
 }
 
+# Wire names the APK annotations do not carry, taken from real responses.
+JSON_KEY_OVERRIDE = {
+    ("ProfileCompact", "badgeId"): "badge_id",
+    ("ProfileCompact", "badgeName"): "badge_name",
+    ("ProfileCompact", "badgeType"): "badge_type",
+    ("ProfileCompact", "badgeUrl"): "badge_url",
+}
+
 # Types whose decoder coerces scalars instead of trusting the JSON type.
 #
 # The config responses are grab-bags of flags edited by hand on the server, and
@@ -138,7 +146,7 @@ def gen(cls, emit_name=None, extra_parents=()):
         st = swift_type(p["type"], cls, p["prop"])
         if st is None:
             skipped.append((p["prop"], p["type"])); continue
-        rows.append((swift_name(p["prop"]), st, p["json"], p["prop"]))
+        rows.append((swift_name(p["prop"]), st, JSON_KEY_OVERRIDE.get((cls, p["prop"]), p["json"]), p["prop"]))
 
     is_response = info.get("parent") == "Response" or any(MAP[x].get("parent") == "Response" for x in chain)
     has_id = any(r[3] == "id" for r in rows)

@@ -5,7 +5,10 @@ import AnixartKit
 /// collections, history, favourites, then the five watch lists.
 @MainActor
 struct BookmarksView: View {
+    var searchRequest = 0
     @Environment(AppEnvironment.self) private var env
+    @State private var showsListSearch = false
+    @State private var showsReleaseSearch = false
     @State private var tab = BookmarkTab.defaultSelection(storageKey: UserDefaults.standard.string(forKey: DeviceAppearancePreferenceKey.defaultBookmarks))
     @AppStorage(DeviceAppearancePreferenceKey.defaultBookmarks) private var defaultTab = BookmarkTab.favorites.storageKey
     @State private var sort: BookmarkSort = .addedDescending
@@ -77,10 +80,30 @@ struct BookmarksView: View {
                 }
             }
             .collapsesHeader($headerHidden)
+            .marksTabRoot()
+            .onChange(of: searchRequest) { _, _ in
+                if env.session.isSignedIn, searchKind != nil { showsListSearch = true }
+                else { showsReleaseSearch = true }
+            }
+            .navigationDestination(isPresented: $showsListSearch) {
+                if let searchKind { BookmarkSearchView(kind: searchKind, sectionTitle: tab.title) }
+            }
+            // Collections have no search of their own here yet: releases are searched.
+            .navigationDestination(isPresented: $showsReleaseSearch) { HomeSearchView() }
             .navigationTitle("Закладки")
             .toolbar(.hidden, for: .navigationBar)
             .popupSheet(isPresented: $isShowingSettings) { SettingsView() }
             .onChange(of: defaultTab) { _, value in tab = BookmarkTab.defaultSelection(storageKey: value) }
+        }
+    }
+
+    /// What the search button looks through; nil for the saved collections.
+    private var searchKind: BookmarkReleaseList.Kind? {
+        switch tab {
+        case .collections: return nil
+        case .history: return .history
+        case .favorites: return .favorites
+        case .list(let status): return .list(status)
         }
     }
 
@@ -225,49 +248,10 @@ struct BookmarkReleaseList: View {
         .onChange(of: env.session.viewerKey) { _, _ in opened = nil; actionTarget = nil }
     }
 
-    /// «N всего», the sort pill and the shuffle button, as the Android list opens.
     private func listHeader(_ model: BookmarkReleaseListModel) -> some View {
-        HStack(spacing: 12) {
-            Text(model.paginator.totalCount.map { "\(Format.count($0)) всего" } ?? " ")
-                .font(.ax(.subheadline))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            Spacer(minLength: 0)
-            if let sortSelection {
-                Menu {
-                    ForEach(BookmarkSortField.allCases) { field in
-                        Menu(field.title) {
-                            Picker(field.title, selection: sortSelection) {
-                                ForEach(field.options) { option in Text(option.directionTitle).tag(option) }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "line.3.horizontal.decrease")
-                        Text(BookmarkSortField(sortSelection.wrappedValue).title).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
-                    }
-                    .font(.ax(.subheadline, .medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background(Color.primary.opacity(0.09), in: Capsule())
-                }
-                .accessibilityLabel("Сортировка")
-            }
-            Button {
-                if let random = model.paginator.items.randomElement() { opened = random }
-            } label: {
-                Image(systemName: "shuffle")
-                    .font(.system(size: 17))
-                    .foregroundStyle(.primary)
-                    .frame(width: 56, height: 44)
-                    .background(Color.primary.opacity(0.09), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.paginator.items.isEmpty)
-            .accessibilityLabel("Случайный релиз из списка")
+        ReleaseListHeader(totalCount: model.paginator.totalCount, sort: sortSelection,
+                          canShuffle: !model.paginator.items.isEmpty) {
+            if let random = model.paginator.items.randomElement() { opened = random }
         }
     }
 

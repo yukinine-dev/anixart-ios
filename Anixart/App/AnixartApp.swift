@@ -12,6 +12,7 @@ struct AnixartApp: App {
     @State private var environment = AppEnvironment()
 
     init() {
+        AppearanceMigration.run()
         AppFont.applyToUIKitBars()
     }
 

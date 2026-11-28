@@ -627,7 +627,8 @@ struct ProfileView: View {
             else { ProfileVotesSection(profile: profile, viewer: model.viewerKey) }
         case .collections:
             if profile.isCountsHidden == true { hiddenCountsNotice }
-            else { ProfileCollectionsSection(collections: profile.collectionsPreview ?? [], profileID: profileID, viewer: model.viewerKey) }
+            else { ProfileCollectionsSection(collections: profile.collectionsPreview ?? [], totalCount: profile.collectionCount,
+                                           profileID: profileID, viewer: model.viewerKey) }
         case .comments:
             if profile.isCountsHidden == true { hiddenCountsNotice }
             else { ProfileCommentsSection(profile: profile, viewer: model.viewerKey) }
@@ -1002,53 +1003,96 @@ struct ProfilePreviewList: View {
     }
 }
 
+/// The collections of a profile, as on Android: a row of covers with a second sheet
+/// peeking out behind each, and «Все коллекции» underneath.
 @MainActor
 struct ProfileCollectionsSection: View {
     let collections: [ReleaseCollection]
+    var totalCount: Int?
     let profileID: Int
     let viewer: ProfileViewerKey?
+    @State private var opened: ReleaseCollection?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.row) {
+        VStack(spacing: 18) {
             if collections.isEmpty {
                 ProfileEmptySection()
             } else {
-                ForEach(collections) { collection in
-                    NavigationLink {
-                        CollectionDetailView(collection: collection, viewer: viewer)
-                    } label: {
-                        HStack(spacing: Theme.Spacing.row) {
-                            CachedAsyncImage(url: collection.coverURL, maxPixelSize: 160) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: {
-                                Rectangle().fill(.quaternary)
-                            }
-                            .frame(width: 72, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(collection.displayTitle)
-                                    .font(.ax(.headline))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                Label(Format.count(collection.favoriteCount), systemImage: "heart")
-                                    .labelStyle(.compact)
-                                    .font(.ax(.caption))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(collections) { collection in
+                            // A button, not a link: several links in one scrolling row
+                            // would all answer the same tap.
+                            Button { opened = collection } label: { ProfileCollectionCard(collection: collection) }
+                                .buttonStyle(.plain)
+                                .containerRelativeFrame(.horizontal) { width, _ in
+                                    collections.count > 1 ? width * 0.84 : width
+                                }
                         }
-                        .padding(.horizontal)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .scrollTargetLayout()
+                    .limitedRowOverscroll()
                 }
-                NavigationLink("Показать все") { ProfileCollectionsView(profileID: profileID, viewer: viewer) }
-                    .font(.ax(.subheadline, .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                .scrollTargetBehavior(.viewAligned)
+                .contentMargins(.horizontal, 16, for: .scrollContent)
+                NavigationLink { ProfileCollectionsView(profileID: profileID, viewer: viewer) } label: {
+                    WideCardLabel(title: totalCount.map { "Все коллекции · \(Format.count($0))" } ?? "Все коллекции")
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
             }
         }
+        .padding(.top, 4)
+        .navigationDestination(item: $opened) { CollectionDetailView(collection: $0, viewer: viewer) }
+    }
+}
+
+private struct ProfileCollectionCard: View {
+    let collection: ReleaseCollection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The edge of the sheet behind the cover.
+            UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(0.16))
+                .frame(height: 8)
+                .padding(.horizontal, 14)
+            Color.clear
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .overlay {
+                    CachedAsyncImage(url: collection.coverURL, maxPixelSize: 700) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: { Rectangle().fill(.quaternary) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 14) {
+                        counter(collection.favoriteCount, systemImage: "bookmark")
+                        counter(collection.commentCount, systemImage: "bubble.left")
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(10)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Text(collection.displayTitle)
+                .font(.ax(.body, .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .padding(.top, 12)
+                .padding(.horizontal, 4)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func counter(_ value: Int?, systemImage: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: systemImage)
+            Text(Format.count(value)).monospacedDigit()
+        }
+        .font(.ax(.subheadline, .medium))
+        .foregroundStyle(.white)
     }
 }
 
@@ -1086,6 +1130,7 @@ struct ProfileListsView: View {
 @MainActor
 struct ProfileListView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.appThemePalette) private var palette
 
     let profileID: Int
     @State private var status: ProfileListStatus
@@ -1108,26 +1153,22 @@ struct ProfileListView: View {
         List {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let paginator {
-                HStack {
-                    Text(paginator.totalCount.map { "\(Format.count($0)) всего" } ?? "—").foregroundStyle(.secondary)
-                    Spacer()
-                    Text(sort.title).foregroundStyle(.secondary).lineLimit(2)
-                }.font(.ax(.caption))
+                ReleaseListHeader(totalCount: paginator.totalCount, sort: $sort,
+                                  canShuffle: !isLoadingRandom && !paginator.items.isEmpty) {
+                    Task { await openRandom() }
+                }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 PaginatedContent(paginator: paginator, emptyTitle: "Список пуст") { release in
-                    HStack {
-                        NavigationLink {
-                            ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
-                        } label: { ReleaseRow(release: release) }
-                        Button {
-                            if let viewer { actions = ProfileReleaseActionPresentation(release: release, viewer: viewer) }
-                        } label: { Image(systemName: "ellipsis").padding(10) }
-                        .buttonStyle(.borderless).accessibilityLabel("Действия с релизом")
+                    ReleaseListRow(release: release, style: .plain) {
+                        if let viewer { actions = ProfileReleaseActionPresentation(release: release, viewer: viewer) }
                     }
-                    .contextMenu {
-                        Button("Действия с релизом") {
-                            if let viewer { actions = ProfileReleaseActionPresentation(release: release, viewer: viewer) }
-                        }
-                    }
+                    .onTapGesture { randomRelease = release }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 12))
+                    .accessibilityAddTraits(.isButton)
                 }
                 ProfileSaveError(message: randomError)
             }
@@ -1136,33 +1177,7 @@ struct ProfileListView: View {
         .navigationTitle("Списки просмотра")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .safeAreaInset(edge: .top) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(ProfileListStatus.allCases) { candidate in
-                        Button { status = candidate } label: {
-                            Text(candidate.title).font(.ax(.subheadline)).padding(10)
-                                .background(status == candidate ? Theme.accent.opacity(0.15) : Color.clear, in: Capsule())
-                        }
-                        .buttonStyle(.plain).accessibilityAddTraits(status == candidate ? .isSelected : [])
-                    }
-                }.padding(.horizontal)
-            }.padding(.vertical, 8).background(.bar)
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await openRandom() } } label: { Image(systemName: "dice") }
-                    .disabled(isLoadingRandom || paginator?.items.isEmpty != false)
-                    .accessibilityLabel("Случайный релиз из этого списка")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                sortMenu("По добавлению", options: [.addedDescending, .addedAscending])
-                sortMenu("По году", options: [.releaseDateDescending, .releaseDateAscending])
-                sortMenu("По алфавиту", options: [.titleDescending, .titleAscending])
-                sortMenu("По рейтингу", options: [.ratingDescending, .ratingAscending])
-            } label: { Image(systemName: "arrow.up.arrow.down") }
-        } }
+        .safeAreaInset(edge: .top, spacing: 0) { statusStrip }
         .refreshable { await paginator?.reload() }
         .task(id: "\(status.rawValue)-\(sort.rawValue)") {
             if viewer == nil { viewer = env.session.viewerKey }
@@ -1184,10 +1199,34 @@ struct ProfileListView: View {
         .navigationDestination(item: $randomRelease) { ReleaseDetailView(releaseID: $0.id, preloaded: $0, viewer: viewer) }
     }
 
-    private func sortMenu(_ title: String, options: [BookmarkSort]) -> some View {
-        Menu(title) {
-            ForEach(options) { option in Button(option.title) { sort = option } }
+    /// The five lists in one rounded strip, the open one filled.
+    private var statusStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(ProfileListStatus.allCases) { candidate in
+                        Button { status = candidate } label: {
+                            Text(candidate.title)
+                                .font(.ax(.subheadline, .medium))
+                                .foregroundStyle(status == candidate ? Color.primary : Color.secondary)
+                                .padding(.horizontal, 18).padding(.vertical, 10)
+                                .background(status == candidate ? Theme.accent.opacity(0.3) : Color.clear, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .id(candidate)
+                        .accessibilityAddTraits(status == candidate ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 4)
+                .limitedRowOverscroll()
+            }
+            .onAppear { proxy.scrollTo(status, anchor: .center) }
+            .onChange(of: status) { _, selected in withAnimation { proxy.scrollTo(selected, anchor: .center) } }
         }
+        .floatingStrip()
+        .padding(.vertical, 6)
+        .background(palette.background.color)
     }
 
     private func openRandom() async {

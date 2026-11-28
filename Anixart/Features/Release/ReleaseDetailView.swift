@@ -41,6 +41,7 @@ struct ReleaseDetailView: View {
 
     var body: some View {
         ScrollView {
+          VStack(spacing: 0) {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let model {
                 if let release = model.release {
@@ -62,6 +63,8 @@ struct ReleaseDetailView: View {
                     ProgressView().padding(.vertical, 60)
                 }
             }
+          }
+          .pinnedToPageWidth()
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -355,6 +358,8 @@ struct ReleaseDetailView: View {
                 .frame(height: 88)
                 .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .foregroundStyle(isFavorite ? Theme.favoriteYellow : .primary)
+                .background(isFavorite ? Theme.favoriteTile : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .animation(.easeOut(duration: 0.25), value: isFavorite)
                 .animation(.default, value: release.favoriteCount)
             }
@@ -390,7 +395,9 @@ struct ReleaseDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 88)
-        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // A chosen list tints its whole tile, as on Android.
+        .background(color.map { $0.opacity(0.18) } ?? Color.primary.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .foregroundStyle(color ?? .primary)
     }
 
@@ -905,6 +912,7 @@ struct ReleaseDetailView: View {
                     }
                 }
                 .scrollTargetLayout()
+                .limitedRowOverscroll()
             }
             .scrollTargetBehavior(.viewAligned)
             .contentMargins(.horizontal, 16, for: .scrollContent)
@@ -1070,6 +1078,7 @@ struct ReleaseDetailView: View {
                     }
                 }
                 .padding(.horizontal)
+                .limitedRowOverscroll()
             }
         }
     }

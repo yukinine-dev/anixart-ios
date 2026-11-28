@@ -89,7 +89,7 @@ struct ReleaseScreenshotGalleryView: View {
             }
             .accessibilityLabel("Закрыть кадры")
             Spacer()
-            if !presentation.urls.isEmpty {
+            if presentation.urls.count > 1 {
                 let current = (model?.selectedIndex ?? presentation.initialIndex) + 1
                 Text("\(current) из \(presentation.urls.count)")
                     .font(.ax(.subheadline, .medium)).monospacedDigit()

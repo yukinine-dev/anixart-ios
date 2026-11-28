@@ -21,10 +21,10 @@ public struct ProfileCompact: Codable, Hashable, Sendable, Identifiable {
 
     public enum CodingKeys: String, CodingKey {
         case avatar
-        case badgeId
-        case badgeName
-        case badgeType
-        case badgeUrl
+        case badgeId = "badge_id"
+        case badgeName = "badge_name"
+        case badgeType = "badge_type"
+        case badgeUrl = "badge_url"
         case banExpires = "ban_expires"
         case banReason = "ban_reason"
         case id

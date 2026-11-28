@@ -42,6 +42,7 @@ struct ReleaseVideoOverviewContent: View {
                                 } else { platformLabel(platform).accessibilityHint("Ссылка недоступна") }
                             }
                         }
+                        .limitedRowOverscroll()
                     }
                 }
             }
@@ -54,6 +55,7 @@ struct ReleaseVideoOverviewContent: View {
                             }
                         }
                         .padding(.horizontal, 16)
+                        .limitedRowOverscroll()
                     }
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 12, trailing: 0))
                     .listRowBackground(Color.clear)

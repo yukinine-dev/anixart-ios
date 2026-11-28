@@ -14,6 +14,7 @@ enum DeviceAppearancePreferenceKey {
     static let scheduleEnd = "appearance.scheduleEnd"
     static let visualTheme = "appearance.visualTheme"
     static let accent = "appearance.accent"
+    static let deepBlack = "appearance.deepBlack"
 }
 
 enum PlaybackPreferenceKey {
@@ -107,78 +108,6 @@ struct DevicePlaybackSettingsView: View {
     }
 }
 
-@MainActor
-struct DeviceAppearanceSettingsView: View {
-    @AppStorage(DeviceAppearancePreferenceKey.colorScheme) private var colorScheme = AppColorSchemePreference.system.rawValue
-    @AppStorage(ProfileWatchTimeFormat.storageKey) private var watchTime = ProfileWatchTimeFormat.daysAndHours.rawValue
-    @AppStorage(DeviceAppearancePreferenceKey.defaultBookmarks) private var bookmarks = BookmarksView.BookmarkTab.favorites.storageKey
-    @State private var home = HomePreferences()
-    @AppStorage(DeviceAppearancePreferenceKey.visualTheme) private var visualTheme = AppVisualTheme.original.rawValue
-    @AppStorage(DeviceAppearancePreferenceKey.accent) private var accent = AppAccentChoice.anixart.rawValue
-    @AppStorage(DeviceAppearancePreferenceKey.bannerAutoplay) private var bannerAutoplay = true
-    @AppStorage(DeviceAppearancePreferenceKey.showsSocialLinks) private var showsSocialLinks = true
-    @AppStorage(DeviceAppearancePreferenceKey.launchTab) private var launchTab = "home"
-    @AppStorage(DeviceAppearancePreferenceKey.hidesTabLabels) private var hidesTabLabels = false
-    @AppStorage(DeviceAppearancePreferenceKey.scheduleStart) private var scheduleStart = 20
-    @AppStorage(DeviceAppearancePreferenceKey.scheduleEnd) private var scheduleEnd = 7
-    var body: some View {
-        Form {
-            Section {
-                Picker("Тема", selection: $visualTheme) {
-                    ForEach(AppVisualTheme.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                Picker("Акцентный цвет", selection: $accent) {
-                    ForEach(AppAccentChoice.allCases) { value in
-                        Label { Text(value.title) } icon: { Circle().fill(value.seed.color).frame(width: 12, height: 12) }
-                            .tag(value.rawValue)
-                    }
-                }
-            } footer: { Text(AppVisualTheme.stored(visualTheme).detail) }
-            Picker("Тёмная тема", selection: $colorScheme) {
-                ForEach(AppColorSchemePreference.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            .disabled(AppVisualTheme.stored(visualTheme) == .oled)
-            if colorScheme == AppColorSchemePreference.schedule.rawValue, AppVisualTheme.stored(visualTheme) != .oled {
-                Section("Расписание тёмной темы") {
-                    Picker("Включать в", selection: $scheduleStart) {
-                        ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
-                    }
-                    Picker("Выключать в", selection: $scheduleEnd) {
-                        ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
-                    }
-                }
-            }
-            AppTypefacePickerRow()
-            Picker("Время просмотра в профиле", selection: $watchTime) {
-                ForEach(ProfileWatchTimeFormat.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            Section {
-                Toggle("Компактный вид меню", isOn: $hidesTabLabels)
-            } footer: { Text("Убрать надписи в нижнем меню: останутся только значки.") }
-            Section("Обзор") {
-                Toggle("Автолистание баннеров", isOn: $bannerAutoplay)
-                Toggle("Ссылки на соцсети", isOn: $showsSocialLinks)
-            }
-            Section("Вкладки по умолчанию") {
-                Picker("Открывать при запуске", selection: $launchTab) {
-                    Text("Главная").tag("home")
-                    Text("Обзор").tag("discover")
-                    Text("Закладки").tag("bookmarks")
-                    Text("Лента").tag("feed")
-                }
-                Picker("Главная", selection: Binding(get: { home.defaultTab.storageKey }, set: { key in
-                    if let tab = HomeTab(storageKey: key) { home.setDefaultTab(tab) }
-                })) { ForEach(HomeTab.allCases) { Text($0.title).tag($0.storageKey) } }
-                Picker("Закладки", selection: $bookmarks) {
-                    ForEach(BookmarksView.BookmarkTab.allCases, id: \.self) { Text($0.title).tag($0.storageKey) }
-                }
-            }
-        }
-        .settingsCardStyle()
-        .navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 enum ImageCacheSettings {
     static let storageKey = "data.imageCacheLimitMB"
     static let defaultLimitMB = 1024
@@ -218,23 +147,6 @@ struct DeviceDataSettingsView: View {
             } }
             Button("Отмена", role: .cancel) { }
         } message: { Text("Изображения будут загружены заново. Данные аккаунта и списки просмотра не удаляются.") }
-    }
-}
-
-struct DeviceAdditionalSettingsView: View {
-    @AppStorage(DeviceAppearancePreferenceKey.continueWatching) private var continueWatching = true
-    @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
-    var body: some View {
-        Form {
-            Section { Toggle("Продолжить просмотр", isOn: $continueWatching) } footer: {
-                Text("Плашка с последней просмотренной серией на Главной и в Закладках.")
-            }
-            Section { Toggle("Экономия ресурсов", isOn: $resourceSaving) } footer: {
-                Text("Приостанавливает анимацию витрины и GIF-аватаров. Системная настройка уменьшения движения также учитывается.")
-            }
-        }
-        .settingsCardStyle()
-        .navigationTitle("Дополнительно").navigationBarTitleDisplayMode(.inline)
     }
 }
 

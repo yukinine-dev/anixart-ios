@@ -57,7 +57,9 @@ enum Theme {
     static let newBadge = Color(red: 0xff / 255, green: 0x60 / 255, blue: 0x5b / 255)
 
     /// The bookmark chip once a release is in the favourites (Android's amber).
-    static let favoriteYellow = Color(red: 0.98, green: 0.72, blue: 0.05)
+    static let favoriteYellow = Color(red: 242 / 255, green: 196 / 255, blue: 109 / 255)
+    /// The dimmer fill of the favourite tile; over black it is the measured (52, 38, 14).
+    static let favoriteTile = Color(red: 242 / 255, green: 178 / 255, blue: 65 / 255).opacity(0.21)
 
     /// The crown next to a sponsor's login.
     static let sponsorGold = Color(red: 0.97, green: 0.79, blue: 0.16)

@@ -12,6 +12,9 @@ struct AuthView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var mode: Mode = .signIn
+    /// The first page: the ways in. The form opens from it.
+    @State private var showsForm = false
+    @State private var unavailableService: String?
     @State private var login = ""
     @State private var email = ""
     @State private var password = ""
@@ -27,6 +30,106 @@ struct AuthView: View {
 
     var body: some View {
         NavigationStack {
+            Group {
+                if showsForm { form } else { landing }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if showsForm {
+                        Button { showsForm = false; resetFlow() } label: { Label("Назад", systemImage: "chevron.left") }
+                            .disabled(isBusy)
+                    } else {
+                        Button("Закрыть") { dismiss() }
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(isBusy)
+    }
+
+    /// The Android sign-in page: the logo, «Войти с помощью», the services, then the
+    /// login by mail or nickname, registration and «Пропустить».
+    private var landing: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Image("BrandLogo").resizable().scaledToFit().frame(width: 88, height: 88)
+                    .padding(.top, 24)
+                    .accessibilityHidden(true)
+                Text("Anixart").font(.ax(.largeTitle, .bold)).padding(.bottom, 20)
+
+                Text("Войти с помощью").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    serviceButton("Яндекс", mark: "Я")
+                    serviceButton("ВКонтакте", icon: "SocialVK")
+                }
+                HStack(spacing: 10) {
+                    serviceButton("Telegram", icon: "SocialTelegram")
+                    serviceButton("Google", mark: "G")
+                }
+                if let unavailableService {
+                    Text("Вход через \(unavailableService) в этом клиенте пока не работает. Войдите по почте или никнейму.")
+                        .font(.ax(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+
+                Divider().padding(.vertical, 8)
+
+                Button { open(.signIn) } label: {
+                    Label("Почта или никнейм", systemImage: "envelope.fill")
+                        .font(.ax(.headline)).foregroundStyle(Theme.popupBackground)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Color.primary.opacity(0.9), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                HStack(spacing: 6) {
+                    Text("Нет профиля?").foregroundStyle(.secondary)
+                    Button("Регистрация") { open(.signUp) }.fontWeight(.semibold)
+                }
+                .font(.ax(.subheadline))
+                .frame(minHeight: 44)
+
+                Button("Пропустить") { dismiss() }
+                    .font(.ax(.body, .semibold))
+                    .frame(minHeight: 44)
+
+                VStack(spacing: 6) {
+                    Text("Регистрируясь или продолжая использовать приложение, вы принимаете условия Пользовательского соглашения и подтверждаете, что ознакомлены с Политикой конфиденциальности.")
+                    Link("Пользовательское соглашение", destination: AnixartEnvironment.webBaseURL.appendingPathComponent("terms"))
+                }
+                .font(.ax(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.top, 16)
+            }
+            .padding(24)
+        }
+    }
+
+    /// A service the original signs in with. None of them is connected here yet, and
+    /// each button says so.
+    private func serviceButton(_ title: String, icon: String? = nil, mark: String = "") -> some View {
+        Button { unavailableService = title } label: {
+            VStack(spacing: 3) {
+                HStack(spacing: 8) {
+                    if let icon { Image(icon).resizable().scaledToFit().frame(width: 20, height: 20) }
+                    else { Text(mark).font(.system(size: 18, weight: .bold)) }
+                    Text(title).font(.ax(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Text("пока не работает").font(.ax(.caption2)).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func open(_ target: Mode) {
+        mode = target
+        resetFlow()
+        showsForm = true
+    }
+
+    private var form: some View {
             Form {
                 Picker("Режим", selection: $mode) {
                     Text("Вход").tag(Mode.signIn)
@@ -61,25 +164,8 @@ struct AuthView: View {
                     }
                     .disabled(isBusy || !canSubmit)
                 }
-
-                Section {
-                    Text(
-                        "Приложение использует официальное API Anixart. "
-                        + "Вход через VK, Google, Telegram и Яндекс требует SDK этих сервисов "
-                        + "и пока не подключён — используйте никнейм и пароль."
-                    )
-                    .font(.ax(.caption))
-                    .foregroundStyle(.secondary)
-                }
             }
             .navigationTitle("Аккаунт")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
-                }
-            }
-        }
-        .interactiveDismissDisabled(isBusy)
     }
 
     // MARK: - Fields

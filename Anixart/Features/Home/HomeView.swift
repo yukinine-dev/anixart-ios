@@ -49,6 +49,7 @@ struct HomeView: View {
             }
             .onChange(of: searchRequest) { _, _ in isShowingSearch = true }
             .collapsesHeader($headerHidden)
+            .marksTabRoot()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) {
                 HomeSearchView()

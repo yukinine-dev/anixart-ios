@@ -22,7 +22,7 @@ struct FranchiseConnectionLine: View {
         GeometryReader { geometry in
             if visible {
                 let segment = FranchiseConnectionGeometry.segment(height: geometry.size.height, first: first, last: last)
-                Rectangle().fill(Theme.accent)
+                Rectangle().fill(Color.primary.opacity(0.25))
                     .frame(width: 2, height: segment.upperBound - segment.lowerBound)
                     .position(x: FranchiseConnectionGeometry.x, y: (segment.lowerBound + segment.upperBound) / 2)
             }

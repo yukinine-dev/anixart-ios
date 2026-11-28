@@ -10,7 +10,10 @@ struct RootView: View {
     @State private var homeNavigationRevision = 0
     /// Sections are built when first opened and then kept, so each keeps its place.
     @State private var visited: Set<Tab> = []
-    @State private var homeSearchRequest = 0
+    /// Grows each time the search button is tapped in that section.
+    @State private var searchRequests: [Tab: Int] = [:]
+    /// Sections whose first page is covered by a pushed one.
+    @State private var coveredRoots: Set<Tab> = []
     @State private var isKeyboardShown = false
 
     enum Tab: Hashable, CaseIterable {
@@ -83,25 +86,31 @@ struct RootView: View {
 
     /// All sections share one place; the bar below them is the app's own.
     private var tabs: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                ForEach(Tab.allCases, id: \.self) { tab in
-                    if tab == selection || visited.contains(tab) {
-                        tabContent(tab)
-                            .opacity(tab == selection ? 1 : 0)
-                            .zIndex(tab == selection ? 1 : 0)
-                            .allowsHitTesting(tab == selection)
-                            .accessibilityHidden(tab != selection)
-                    }
+        ZStack {
+            ForEach(Tab.allCases, id: \.self) { tab in
+                if tab == selection || visited.contains(tab) {
+                    tabContent(tab)
+                        .environment(\.tabRootReport, TabRootReport { isShown in
+                            if isShown { coveredRoots.remove(tab) } else { coveredRoots.insert(tab) }
+                        })
+                        .opacity(tab == selection ? 1 : 0)
+                        .zIndex(tab == selection ? 1 : 0)
+                        .allowsHitTesting(tab == selection)
+                        .accessibilityHidden(tab != selection)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The glass floats over the page; the inset keeps the end of a page above it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isKeyboardShown {
                 BottomBar(selection: $selection, hidesLabels: hidesTabLabels,
+                          showsSearch: !coveredRoots.contains(selection),
                           onReselect: { TabReselect.perform() },
-                          onSearch: { homeSearchRequest += 1 })
+                          onSearch: { searchRequests[selection, default: 0] += 1 })
             }
         }
+        .background(SwipeBackInstaller().frame(width: 0, height: 0))
         .onAppear { visited.insert(selection) }
         .onChange(of: selection) { previous, current in
             visited.insert(previous)
@@ -130,10 +139,10 @@ struct RootView: View {
     @ViewBuilder
     private func tabContent(_ tab: Tab) -> some View {
         switch tab {
-        case .home: HomeView(searchRequest: homeSearchRequest).id(homeNavigationRevision)
-        case .discover: DiscoverView()
-        case .bookmarks: BookmarksView()
-        case .feed: FeedView()
+        case .home: HomeView(searchRequest: searchRequests[.home, default: 0]).id(homeNavigationRevision)
+        case .discover: DiscoverView(searchRequest: searchRequests[.discover, default: 0])
+        case .bookmarks: BookmarksView(searchRequest: searchRequests[.bookmarks, default: 0])
+        case .feed: FeedView(searchRequest: searchRequests[.feed, default: 0])
         }
     }
 }

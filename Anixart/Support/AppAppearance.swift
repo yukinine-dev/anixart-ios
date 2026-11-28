@@ -12,6 +12,15 @@ enum AppVisualTheme: String, CaseIterable, Identifiable {
         case .monet: return "Monet-style"
         }
     }
+    /// Under the small picture of the theme.
+    var shortTitle: String {
+        switch self {
+        case .original: return "Оригинальная"
+        case .accented: return "Акцентная"
+        case .oled: return "OLED"
+        case .monet: return "Monet"
+        }
+    }
     var detail: String {
         switch self {
         case .original: return "Нейтральные поверхности и лавандовый акцент Anixart."
@@ -81,8 +90,12 @@ struct AppThemePalette: Equatable {
     let accent: ThemeRGB
     let selection: ThemeRGB
 
-    static func make(theme: AppVisualTheme, accent choice: AppAccentChoice, dark requestedDark: Bool) -> AppThemePalette {
+    /// `deepBlack` is the Android switch: black surfaces whenever the page is dark, with
+    /// any theme.
+    static func make(theme: AppVisualTheme, accent choice: AppAccentChoice, dark requestedDark: Bool,
+                     deepBlack: Bool = false) -> AppThemePalette {
         let dark = requestedDark || theme == .oled
+        let isDeep = theme == .oled || (deepBlack && dark)
         let black = ThemeRGB(0x000000), white = ThemeRGB(0xFFFFFF)
         // Accent mode defaults to the APK's carmine, normal mode to lavender.
         // A separately chosen lavender remains a real override, not a hidden swap.
@@ -111,14 +124,29 @@ struct AppThemePalette: Equatable {
             surface = neutralSurface.mixed(with: seed, amount: dark ? 0.2 : 0.12)
             raised = neutralSurface.mixed(with: seed, amount: dark ? 0.27 : 0.17)
         }
-        return AppThemePalette(isOLED: theme == .oled, background: background, surface: surface, raisedSurface: raised,
-                               text: foreground, secondaryText: foreground.mixed(with: background, amount: 0.3),
+        let page = isDeep ? black : background
+        return AppThemePalette(isOLED: isDeep, background: page,
+                               surface: isDeep ? ThemeRGB(0x101010) : surface,
+                               raisedSurface: isDeep ? ThemeRGB(0x191919) : raised,
+                               text: foreground, secondaryText: foreground.mixed(with: page, amount: 0.3),
                                accent: primary, selection: theme == .accented || theme == .monet ? primary : foreground)
     }
 
     static func current(dark: Bool, defaults: UserDefaults = .standard) -> AppThemePalette {
         make(theme: AppVisualTheme.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme)),
-             accent: AppAccentChoice.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.accent)), dark: dark)
+             accent: AppAccentChoice.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.accent)), dark: dark,
+             deepBlack: defaults.bool(forKey: DeviceAppearancePreferenceKey.deepBlack))
+    }
+}
+
+/// The separate «OLED» theme became the «Глубокий чёрный» switch. Whoever had it keeps
+/// the same look: dark, on black.
+enum AppearanceMigration {
+    static func run(_ defaults: UserDefaults = .standard) {
+        guard defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme) == AppVisualTheme.oled.rawValue else { return }
+        defaults.set(AppVisualTheme.original.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
+        defaults.set(AppColorSchemePreference.dark.rawValue, forKey: DeviceAppearancePreferenceKey.colorScheme)
+        defaults.set(true, forKey: DeviceAppearancePreferenceKey.deepBlack)
     }
 }
 
@@ -138,9 +166,11 @@ private struct AppAppearanceModifier: ViewModifier {
     @Environment(\.isPopupSurface) private var isPopup
     @AppStorage(DeviceAppearancePreferenceKey.visualTheme) private var theme = AppVisualTheme.original.rawValue
     @AppStorage(DeviceAppearancePreferenceKey.accent) private var accent = AppAccentChoice.anixart.rawValue
+    @AppStorage(DeviceAppearancePreferenceKey.deepBlack) private var deepBlack = false
 
     private var palette: AppThemePalette {
-        AppThemePalette.make(theme: AppVisualTheme.stored(theme), accent: AppAccentChoice.stored(accent), dark: scheme == .dark)
+        AppThemePalette.make(theme: AppVisualTheme.stored(theme), accent: AppAccentChoice.stored(accent),
+                             dark: scheme == .dark, deepBlack: deepBlack)
     }
     func body(content: Content) -> some View {
         content

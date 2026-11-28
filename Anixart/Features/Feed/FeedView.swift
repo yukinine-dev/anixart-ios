@@ -3,6 +3,7 @@ import AnixartKit
 
 @MainActor
 struct FeedView: View {
+    var searchRequest = 0
     @Environment(AppEnvironment.self) private var env
     @State private var model: FeedViewModel?
     @State private var selection: FeedTab = .fresh
@@ -20,7 +21,7 @@ struct FeedView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                BrowsingHeader(onSettings: { showsSettings = true }, onSearch: { showsSearch = true })
+                BrowsingHeader(onSettings: { showsSettings = true })
                     .collapsible(headerHidden)
                 HStack(spacing: 0) { tabs.floatingStrip(); Spacer(minLength: 0) }
                 Group {
@@ -39,6 +40,8 @@ struct FeedView: View {
                 }
             }
             .collapsesHeader($headerHidden)
+            .marksTabRoot()
+            .onChange(of: searchRequest) { _, _ in showsSearch = true }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: FeedRouteContext.self) { context in
                 if let model { FeedDestinationView(context: context, actions: model.actions) }

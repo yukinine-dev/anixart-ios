@@ -11,8 +11,18 @@ import AnixartKit
 struct SettingsView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(DeviceAppearancePreferenceKey.colorScheme) private var colorScheme = AppColorSchemePreference.system.rawValue
+    @AppStorage(DeviceAppearancePreferenceKey.deepBlack) private var deepBlack = false
 
-    @State private var showsUpdateCheck = false
+    /// «Тёмная тема» stands alone at the top, as on Android.
+    private var themeRows: [SettingsRowModel] {
+        let mode = (AppColorSchemePreference(rawValue: colorScheme) ?? .system).title
+        return [
+            SettingsRowModel(icon: "moon.fill", title: "Тёмная тема",
+                             subtitle: deepBlack ? "\(mode) · Глубокий чёрный" : mode,
+                             kind: .destination({ AnyView(DarkThemeSettingsView()) }))
+        ]
+    }
 
     private var versionText: String {
         let info = Bundle.main.infoDictionary
@@ -20,6 +30,13 @@ struct SettingsView: View {
         let build = info?["CFBundleVersion"] as? String ?? "—"
         if let label = info?["AnixartVersionLabel"] as? String { return "Версия \(label) · Сборка \(build) (\(short))" }
         return "Версия \(short) · Сборка \(build)"
+    }
+
+    /// «11 beta 3 · сборка 195» under «Проверить обновления».
+    private var updateSubtitle: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["AnixartVersionLabel"] as? String ?? info?["CFBundleShortVersionString"] as? String ?? "—"
+        return "Версия \(version) · сборка \(info?["CFBundleVersion"] as? String ?? "—")"
     }
 
     /// Account settings and signing out live in «Редактировать профиль».
@@ -41,13 +58,13 @@ struct SettingsView: View {
                              kind: .destination({ AnyView(DevicePlaybackSettingsView()) })),
             SettingsRowModel(icon: "arrow.down.to.line", title: "Загрузки", subtitle: "Качество, сеть, скачанные серии",
                              kind: .destination({ AnyView(DownloadsView()) })),
-            SettingsRowModel(icon: "paintpalette.fill", title: "Внешний вид", subtitle: "Тема, цвета, шрифт, вкладки по умолчанию",
+            SettingsRowModel(icon: "paintpalette.fill", title: "Внешний вид", subtitle: "Тема, акцент, шрифт, вкладки по умолчанию",
                              kind: .destination({ AnyView(DeviceAppearanceSettingsView()) })),
             SettingsRowModel(icon: "internaldrive.fill", title: "Данные и память", subtitle: "Кэш изображений и его очистка",
                              kind: .destination({ AnyView(DeviceDataSettingsView()) })),
             SettingsRowModel(icon: "waveform", title: "Вибро-отклик", subtitle: "Сила и события, которые откликаются",
                              kind: .destination({ AnyView(DeviceHapticsSettingsView()) })),
-            SettingsRowModel(icon: "ellipsis", title: "Дополнительно", subtitle: "Продолжить просмотр, экономия ресурсов",
+            SettingsRowModel(icon: "ellipsis", title: "Дополнительно", subtitle: "Экономия ресурсов, веб-кэш",
                              kind: .destination({ AnyView(DeviceAdditionalSettingsView()) }))
         ]
     }
@@ -61,8 +78,15 @@ struct SettingsView: View {
                              kind: .url(web.appendingPathComponent("rules"))),
             SettingsRowModel(icon: "doc.text.fill", title: "Пользовательское соглашение", subtitle: "Условия использования",
                              kind: .url(web.appendingPathComponent("terms"))),
-            SettingsRowModel(icon: "arrow.down.app.fill", title: "Проверить обновления", subtitle: "Новые сборки и список изменений",
-                             kind: .action { showsUpdateCheck = true })
+            SettingsRowModel(icon: "arrow.down.app.fill", title: "Проверить обновления", subtitle: updateSubtitle,
+                             kind: .destination({ AnyView(UpdateCheckView()) }))
+        ]
+    }
+
+    private var reportRows: [SettingsRowModel] {
+        [
+            SettingsRowModel(icon: "ladybug.fill", title: "Сообщить об ошибке", subtitle: "Страница ошибок этого клиента на GitHub",
+                             kind: .url(URL(string: "https://github.com/yukinine-dev/anixart-ios/issues/new")!))
         ]
     }
 
@@ -82,8 +106,10 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     SettingsGroup(rows: accountRows)
+                    SettingsGroup(rows: themeRows)
                     SettingsGroup(rows: appRows)
                     SettingsGroup(rows: infoRows)
+                    SettingsGroup(rows: reportRows)
                     SettingsGroup(rows: diagnosticsRows)
 
                     VStack(spacing: 8) {
@@ -105,7 +131,6 @@ struct SettingsView: View {
                     Button("Готово") { dismiss() }
                 }
             }
-            .popupSheet(isPresented: $showsUpdateCheck) { UpdateCheckSheet() }
         }
         .anixartAppearance()
         .anixartColorScheme()

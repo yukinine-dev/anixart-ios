@@ -39,20 +39,12 @@ enum FrameZoom {
     /// Zoom from which the picture is worth upscaling, and the largest side it may get.
     static let upscaleThreshold: CGFloat = 1.6
     static let upscaledSideLimit: CGFloat = 4096
-    /// Frames looked duller on the iPhone than in the Android viewer. This lift is
-    /// tuned by eye and not calibrated against Android.
-    static let brightnessLift: Float = 0.03
-    static let saturationLift: Float = 1.06
 
-    /// The lifted copy of a frame, optionally Lanczos-enlarged and lightly sharpened.
-    /// Enlarging smooths what is there; it cannot add detail.
+    /// A Lanczos-enlarged, lightly sharpened copy. Enlarging smooths what is there; it
+    /// cannot add detail. Colours are left alone: a brightness lift here works on
+    /// linear light and turns black into grey.
     static func render(_ bitmap: CGImage, upscale: CGFloat) -> UIImage? {
-        let colors = CIFilter.colorControls()
-        colors.inputImage = CIImage(cgImage: bitmap)
-        colors.brightness = brightnessLift
-        colors.saturation = saturationLift
-        colors.contrast = 1
-        var output = colors.outputImage
+        var output: CIImage? = CIImage(cgImage: bitmap)
         if upscale > 1 {
             let scale = CIFilter.lanczosScaleTransform()
             scale.inputImage = output
@@ -130,7 +122,6 @@ final class FrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecogn
         isScrollEnabled = false
         laidOutSize = .zero
         setNeedsLayout()
-        render(upscale: 1)
     }
 
     override func layoutSubviews() {

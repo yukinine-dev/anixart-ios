@@ -1,4 +1,5 @@
 import SwiftUI
+import AnixartKit
 
 /// One published build of this port, as GitHub lists it.
 struct PortRelease: Decodable, Equatable, Sendable {
@@ -18,13 +19,6 @@ struct PortRelease: Decodable, Equatable, Sendable {
     var build: Int? {
         guard let marker = tagName.range(of: "-agent.") else { return nil }
         return Int(tagName[marker.upperBound...])
-    }
-
-    /// The Russian list of changes: what follows «## Что нового» in the notes.
-    var changes: String? {
-        guard let body, let heading = body.range(of: "## Что нового") else { return nil }
-        let text = body[heading.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
     }
 }
 
@@ -58,29 +52,35 @@ enum UpdateCheck {
     }
 }
 
-/// «Проверить обновления»: compares the installed build with the published ones.
+/// «Проверить обновления»: first only the verdict, and the list of changes behind
+/// «Что нового?». A pushed page, not a sheet over the settings sheet: opening a second
+/// sheet turned the black page under it grey.
 @MainActor
-struct UpdateCheckSheet: View {
+struct UpdateCheckView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var outcome: UpdateCheck.Outcome?
     @State private var failure: String?
+    @State private var showsChanges = false
 
     var body: some View {
         VStack(spacing: 16) {
             switch outcome {
             case .newer(let release):
-                title("Появилось новое обновление", "Сборка \(release.build ?? 0). Установлена \(UpdateCheck.installedBuild).")
-                changes(release)
+                verdict("arrow.down.circle.fill", "Появилось новое обновление",
+                        "Сборка \(release.build ?? 0). Установлена \(UpdateCheck.installedBuild).")
+                changesButton(release)
+                Spacer(minLength: 0)
                 mainButton("Скачать", icon: "arrow.down") { openURL(release.htmlUrl) }
-                Button("Позже") { dismiss() }.font(.ax(.body)).foregroundStyle(.secondary)
             case .upToDate(let release):
-                title("Приложение обновлено", "Установлена новейшая версия приложения, обновление не требуется.")
-                if let release { changes(release) } else { Spacer(minLength: 0) }
+                verdict("checkmark.circle.fill", "Приложение обновлено",
+                        "Установлена новейшая версия приложения, обновление не требуется.")
+                if let release { changesButton(release) }
+                Spacer(minLength: 0)
                 mainButton("Отлично", icon: "hand.thumbsup.fill") { dismiss() }
             case nil:
                 if let failure {
-                    title("Не удалось проверить обновления", failure)
+                    verdict("exclamationmark.triangle.fill", "Не удалось проверить обновления", failure)
                     Spacer(minLength: 0)
                     mainButton("Повторить", icon: "arrow.clockwise") { Task { await check() } }
                 } else {
@@ -92,29 +92,35 @@ struct UpdateCheckSheet: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .navigationTitle("Обновления")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await check() }
     }
 
-    private func title(_ heading: String, _ detail: String) -> some View {
-        VStack(spacing: 8) {
+    private func verdict(_ icon: String, _ heading: String, _ detail: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 56)).foregroundStyle(.tint)
+                .accessibilityHidden(true)
             Text(heading).font(.ax(.title2, .bold)).multilineTextAlignment(.center)
             Text(detail).font(.ax(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .padding(.top, 8)
+        .padding(.top, 40)
     }
 
-    private func changes(_ release: PortRelease) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Что нового").font(.ax(.headline))
-                Text(release.changes ?? "Список изменений для этой сборки не опубликован.")
-                    .font(.ax(.subheadline)).foregroundStyle(.secondary)
+    @ViewBuilder
+    private func changesButton(_ release: PortRelease) -> some View {
+        if showsChanges {
+            ReleaseChangesView(sections: ReleaseNotes.sections(of: release.body ?? ""))
+        } else {
+            Button { withAnimation(.snappy) { showsChanges = true } } label: {
+                Text("Что нового?")
+                    .font(.ax(.headline))
+                    .padding(.horizontal, 24).frame(minHeight: 44)
+                    .background(Color.primary.opacity(0.1), in: Capsule())
+                    .contentShape(Capsule())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .buttonStyle(.plain)
+            .padding(.top, 8)
         }
     }
 
@@ -131,12 +137,47 @@ struct UpdateCheckSheet: View {
     private func check() async {
         outcome = nil
         failure = nil
+        showsChanges = false
         do {
             let releases = try await UpdateCheck.fetch()
             if let found = UpdateCheck.outcome(of: releases, installed: UpdateCheck.installedBuild) { outcome = found }
             else { failure = "В списке нет ни одной опубликованной сборки." }
         } catch {
             failure = error.localizedDescription
+        }
+    }
+}
+
+/// Each change under its own heading with blue diamond points, the fixes at the end.
+private struct ReleaseChangesView: View {
+    let sections: [ReleaseNotes.Section]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if sections.isEmpty {
+                    Text("Список изменений для этой сборки не опубликован.")
+                        .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                }
+                ForEach(sections) { section in
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !section.title.isEmpty { Text(section.title).font(.ax(.headline)) }
+                        ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Image(systemName: "diamond.fill")
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(.blue)
+                                    .accessibilityHidden(true)
+                                Text(item).font(.ax(.subheadline))
+                                    .foregroundStyle(.primary.opacity(0.85))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(18)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 }

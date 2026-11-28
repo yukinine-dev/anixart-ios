@@ -1,44 +1,59 @@
 import SwiftUI
 import UIKit
 
-/// The Android bottom bar: a narrow pill that hugs its four icons, only the open
-/// section spelled out, and a separate round search button on Главная. The system tab
-/// bar cannot be made narrower, so this one is drawn here.
+/// The Android bottom bar in Liquid Glass: a narrow pill that hugs its four icons, only
+/// the open section spelled out, and a separate round search button on the first page of
+/// every section. The system tab bar cannot be made narrower, so this one is drawn here.
+/// Before iOS 26 the glass is a blurred material.
 @MainActor
 struct BottomBar: View {
     @Binding var selection: RootView.Tab
     let hidesLabels: Bool
+    /// False on pushed pages, where Android takes the search button away.
+    let showsSearch: Bool
     let onReselect: () -> Void
     let onSearch: () -> Void
-    @Environment(\.appThemePalette) private var palette
 
     var body: some View {
-        HStack(spacing: 10) {
+        glassGroup {
+          HStack(spacing: 10) {
             HStack(spacing: 2) {
                 ForEach(RootView.Tab.allCases, id: \.self) { tab in
                     button(tab)
                 }
             }
             .padding(6)
-            .background(Theme.barSurface, in: Capsule())
+            .barGlass(in: Capsule())
 
-            if selection == .home {
+            if showsSearch {
                 Button(action: onSearch) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(.primary)
                         .frame(width: 58, height: 58)
-                        .background(Theme.barSurface, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .barGlass(in: Circle())
                 .accessibilityLabel("Поиск")
+                .transition(.scale.combined(with: .opacity))
             }
+          }
         }
+        .animation(.snappy(duration: 0.25), value: showsSearch)
         .padding(.top, 6)
         .padding(.bottom, 2)
         .frame(maxWidth: .infinity)
-        .background(palette.background.color)
+    }
+
+    /// Neighbouring pieces of glass are drawn together, so they bend into each other.
+    @ViewBuilder
+    private func glassGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) { content() }
+        } else {
+            content()
+        }
     }
 
     private func button(_ tab: RootView.Tab) -> some View {
@@ -65,6 +80,49 @@ struct BottomBar: View {
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
+}
+
+private extension View {
+    @ViewBuilder
+    func barGlass<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+        }
+    }
+}
+
+/// How the first page of a section tells the bar that it is the one on screen.
+struct TabRootReport {
+    let set: @MainActor (Bool) -> Void
+}
+
+private struct TabRootReportKey: EnvironmentKey {
+    static let defaultValue: TabRootReport? = nil
+}
+
+extension EnvironmentValues {
+    var tabRootReport: TabRootReport? {
+        get { self[TabRootReportKey.self] }
+        set { self[TabRootReportKey.self] = newValue }
+    }
+}
+
+private struct TabRootMarker: ViewModifier {
+    @Environment(\.tabRootReport) private var report
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { report?.set(true) }
+            .onDisappear { report?.set(false) }
+    }
+}
+
+extension View {
+    /// Goes on the first page inside a section's navigation stack.
+    func marksTabRoot() -> some View { modifier(TabRootMarker()) }
 }
 
 /// A second tap on the open section: first the page goes back to its top, and a tap on a
