@@ -190,6 +190,15 @@ struct FeedArticleRow: View {
         .buttonStyle(.plain)
     }
 
+    private func voteButton(_ value: Int, symbol: String) -> some View {
+        Button { Task { _ = await actions.vote(article, value: value) } } label: {
+            Image(systemName: symbol).foregroundStyle(article.vote == value ? Theme.accent : Color.secondary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .accessibilityLabel(value == 1 ? "Нравится" : "Не нравится")
+        .disabled(!actions.hasCurrentViewer || actions.pendingArticles.contains(article.id) || actions.articleRefreshNeeded.contains(article.id))
+    }
+
 }
 
 /// Whether the three previewed blocks leave anything of a record out.
