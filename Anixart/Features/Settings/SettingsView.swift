@@ -12,8 +12,7 @@ struct SettingsView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
 
-    @State private var isConfirmingSignOut = false
-    @State private var signOutAccount: ProfileAccountKey?
+    @State private var showsUpdateCheck = false
 
     private var versionText: String {
         let info = Bundle.main.infoDictionary
@@ -23,14 +22,9 @@ struct SettingsView: View {
         return "Версия \(short) · Сборка \(build)"
     }
 
+    /// Account settings and signing out live in «Редактировать профиль».
     private var accountRows: [SettingsRowModel] {
-        if let profile = env.session.profile {
-            return [
-                SettingsRowModel(icon: "person.fill", title: "Аккаунт", subtitle: "Вы вошли как \(profile.displayLogin)", kind: .action {}),
-                SettingsRowModel(icon: "rectangle.portrait.and.arrow.right", title: "Выйти из аккаунта", subtitle: nil,
-                                 kind: .action { signOutAccount = env.session.accountKey; isConfirmingSignOut = true }, isDestructive: true)
-            ]
-        }
+        guard env.session.profile == nil else { return [] }
         return [
             SettingsRowModel(icon: "person.crop.circle", title: "Войти", subtitle: "Списки, закладки и комментарии",
                              kind: .action { dismiss(); env.session.promptSignIn() })
@@ -67,8 +61,8 @@ struct SettingsView: View {
                              kind: .url(web.appendingPathComponent("rules"))),
             SettingsRowModel(icon: "doc.text.fill", title: "Пользовательское соглашение", subtitle: "Условия использования",
                              kind: .url(web.appendingPathComponent("terms"))),
-            SettingsRowModel(icon: "arrow.down.app.fill", title: "Проверить обновления", subtitle: "Новые сборки приложения на GitHub",
-                             kind: .url(URL(string: "https://github.com/yukinine-dev/anixart-ios/releases")!))
+            SettingsRowModel(icon: "arrow.down.app.fill", title: "Проверить обновления", subtitle: "Новые сборки и список изменений",
+                             kind: .action { showsUpdateCheck = true })
         ]
     }
 
@@ -111,20 +105,7 @@ struct SettingsView: View {
                     Button("Готово") { dismiss() }
                 }
             }
-            .confirmationDialog(
-                "Выйти из аккаунта?",
-                isPresented: $isConfirmingSignOut,
-                titleVisibility: .visible
-            ) {
-                Button("Выйти", role: .destructive) {
-                    AppHaptics.shared.play(.destructiveConfirm)
-                    Task {
-                        guard let signOutAccount, env.session.accountKey == signOutAccount else { return }
-                        await env.session.signOut()
-                        dismiss()
-                    }
-                }
-            }
+            .popupSheet(isPresented: $showsUpdateCheck) { UpdateCheckSheet() }
         }
         .anixartAppearance()
         .anixartColorScheme()

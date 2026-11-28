@@ -21,17 +21,6 @@ struct ProfileBlogSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if ownsProfile {
-                Button {
-                    let minimum = ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles)
-                    if ProfileBlogEntryPolicy.requiresUpgrade(profile: profile, channel: channel, minimum: minimum) { showsUpgradeDialog = true }
-                    else { showsCreateInfo = true }
-                } label: {
-                    Label("Добавить запись…", systemImage: "square.and.pencil")
-                        .font(.ax(.body)).frame(maxWidth: .infinity, alignment: .leading).padding()
-                }
-                .buttonStyle(.plain)
-            }
             if let channel, channel.isDeleted != true, let articles, let actions {
                 PaginatedContent(paginator: articles, emptyTitle: "Записей пока нет") { article in
                     FeedArticleRow(source: Self.attaching(channel, to: article), actions: actions, isCard: true)
@@ -39,6 +28,27 @@ struct ProfileBlogSection: View {
             }
             if let errorMessage {
                 StatusMessageView(title: "Не удалось загрузить блог", message: errorMessage, retry: retry)
+            }
+            if ownsProfile {
+                // As on Android: a note while there are no records, and «Написать».
+                if errorMessage == nil, channel == nil || channel?.isDeleted == true || articles?.isEmpty == true {
+                    Text("Здесь появятся ваши записи")
+                        .font(.ax(.body)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 28)
+                }
+                Button {
+                    let minimum = ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles)
+                    if ProfileBlogEntryPolicy.requiresUpgrade(profile: profile, channel: channel, minimum: minimum) { showsUpgradeDialog = true }
+                    else { showsCreateInfo = true }
+                } label: {
+                    Label("Написать", systemImage: "pencil")
+                        .font(.ax(.headline)).foregroundStyle(.primary)
+                        .padding(.horizontal, 28).padding(.vertical, 18)
+                        .background(Theme.accent.opacity(0.28), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal)
             }
         }
         .padding(.top, 24)

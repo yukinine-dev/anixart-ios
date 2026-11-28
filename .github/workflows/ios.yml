@@ -720,6 +720,8 @@ jobs:
           mv Anixart-unsigned.ipa "Anixart-${TAG}-unsigned.ipa"
           printf 'Preview build %s from `%s` at %s.\nUnsigned: re-sign with Feather before installing.\n' \
             "${{ github.run_number }}" "${{ github.ref_name }}" "$SHORT" > notes.md
+          # The in-app update check shows everything after this file's «Что нового».
+          if [ -f .github/whats-new.md ]; then printf '\n' >> notes.md; cat .github/whats-new.md >> notes.md; fi
           gh release create "$TAG" \
             --title "Anixart ${VERSION} preview ${{ github.run_number }}" \
             --notes-file notes.md \

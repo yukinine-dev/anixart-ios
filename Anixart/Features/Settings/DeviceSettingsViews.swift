@@ -146,8 +146,8 @@ struct DeviceAppearanceSettingsView: View {
                 ForEach(ProfileWatchTimeFormat.allCases) { Text($0.title).tag($0.rawValue) }
             }
             Section {
-                Toggle("Скрывать подписи вкладок", isOn: $hidesTabLabels)
-            } footer: { Text("В нижнем меню остаются только значки.") }
+                Toggle("Компактный вид меню", isOn: $hidesTabLabels)
+            } footer: { Text("Убрать надписи в нижнем меню: останутся только значки.") }
             Section("Обзор") {
                 Toggle("Автолистание баннеров", isOn: $bannerAutoplay)
                 Toggle("Ссылки на соцсети", isOn: $showsSocialLinks)
@@ -174,8 +174,9 @@ struct DeviceAppearanceSettingsView: View {
 
 enum ImageCacheSettings {
     static let storageKey = "data.imageCacheLimitMB"
-    static let defaultLimitMB = 512
-    static func boundedLimit(_ value: Int) -> Int { min(2048, max(128, value)) }
+    static let defaultLimitMB = 1024
+    static let maximumLimitMB = 4096
+    static func boundedLimit(_ value: Int) -> Int { min(maximumLimitMB, max(128, value)) }
 }
 
 @MainActor
@@ -189,7 +190,7 @@ struct DeviceDataSettingsView: View {
             Section("Кэш изображений") {
                 LabeledContent("Использовано", value: ByteCountFormatter.string(fromByteCount: Int64(usedBytes), countStyle: .file))
                 LabeledContent("Лимит", value: "\(Int(limit)) МБ")
-                Slider(value: $limit, in: 128...2048, step: 128)
+                Slider(value: $limit, in: 128...Double(ImageCacheSettings.maximumLimitMB), step: 128)
                 Button("Сохранить лимит") { Task {
                     await ImageLoader.shared.setCacheLimit(mebibytes: Int(limit))
                     usedBytes = await ImageLoader.shared.cacheUsage()

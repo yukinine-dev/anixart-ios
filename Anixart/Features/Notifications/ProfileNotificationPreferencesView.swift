@@ -8,30 +8,42 @@ struct ProfileNotificationPreferencesView: View {
     @State private var resource = ProfileResource<NotificationPreferencesResponse>()
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var showsLists = false
 
     var body: some View {
-        List {
+        ScrollView {
             ProfileAccountNotice(account: account)
             if let account, env.session.accountKey == account {
                 if let preferences = resource.value {
-                    Section("Новые серии") {
-                        flag(.episode, preferences)
-                        flag(.firstEpisode, preferences)
-                        flag(.selectedReleases, preferences)
-                        NavigationLink("Из выбранных списков") { ProfileNotificationListsSelector(account: account) }
-                        NavigationLink("Озвучки") { ProfileNotificationVoicesSelector(account: account) }
-                        NavigationLink("Выбранные релизы") { ProfileNotificationReleasesView(account: account) }
-                    }
-                    Section("Другие события") {
-                        ForEach([NotificationPreferenceFlag.relatedRelease, .article, .comment, .myCollectionComment, .myArticleComment, .reportProcess]) {
-                            flag($0, preferences)
+                    VStack(alignment: .leading, spacing: 24) {
+                        episodes(preferences, account: account)
+                        section("Уведомления о новых релизах") {
+                            toggle(.relatedRelease, "Получать уведомления",
+                                   "Если в приложении был добавлен связанный релиз, который находится у вас в закладках",
+                                   preferences, .single)
                         }
-                    }
-                    Section {
+                        section("Уведомления о новых записях") {
+                            toggle(.article, "Получать уведомления",
+                                   "Если в блоге или канале, на который Вы подписаны, опубликовали новую запись",
+                                   preferences, .single)
+                        }
+                        section("Уведомления о комментариях") {
+                            toggle(.comment, "Уведомления об ответах", "Если кто-то отвечает на Ваши комментарии",
+                                   preferences, .first)
+                            toggle(.myCollectionComment, "Уведомления о комментариях своих коллекций",
+                                   "Если кто-то комментирует Ваши коллекции", preferences, .middle)
+                            toggle(.myArticleComment, "Уведомления о комментариях своих записей в блоге",
+                                   "Если кто-то комментирует записи в Вашем блоге", preferences, .last)
+                        }
+                        section("Уведомления о жалобах") {
+                            toggle(.reportProcess, "Получать уведомления",
+                                   "Если отправленная вами жалоба была обработана модератором", preferences, .single)
+                        }
                         Text("Настройки сохраняются в Anixart. Доставка push-уведомлений на iOS пока не реализована.")
                             .font(.ax(.caption)).foregroundStyle(.secondary)
+                        ProfileSaveError(message: errorMessage ?? resource.errorMessage)
                     }
-                    ProfileSaveError(message: errorMessage ?? resource.errorMessage)
+                    .padding()
                 } else { ProfileResourceState(resource: resource, title: "Не удалось загрузить настройки уведомлений", retry: load) }
             }
         }
@@ -39,19 +51,128 @@ struct ProfileNotificationPreferencesView: View {
         .toolbar(.visible, for: .navigationBar)
         .task { await load() }
         .refreshable { if !isSaving { await load() } }
+        .navigationDestination(isPresented: $showsLists) {
+            if let account { ProfileNotificationListsSelector(account: account) }
+        }
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset(); errorMessage = nil }
         }
     }
 
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: GroupedCard.spacing) {
+            Text(title).font(.ax(.subheadline, .medium)).foregroundStyle(Theme.accent)
+                .padding(.horizontal, 12).padding(.bottom, 8)
+            content()
+        }
+    }
+
+    private func episodes(_ preferences: NotificationPreferencesResponse, account: ProfileAccountKey) -> some View {
+        let mode = NotificationEpisodeMode.of(
+            selectedReleases: preferences.value(for: .selectedReleases) == true,
+            statusIDs: Set((preferences.statusPreferences ?? []).compactMap(\.statusID)))
+        return section("Уведомления о сериях") {
+            toggle(.episode, "Получать уведомления", "О выходе новых серий", preferences, .first)
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(NotificationEpisodeMode.allCases) { candidate in
+                    NotificationModeCard(mode: candidate, isSelected: candidate == mode) {
+                        Task { await choose(candidate) }
+                    }
+                }
+            }
+            .padding(16)
+            .groupedCard(.middle, fill: Color.primary.opacity(0.08))
+            .disabled(isSaving || resource.isLoading)
+            if mode == .releases {
+                NavigationLink { ProfileNotificationReleasesView(account: account) } label: {
+                    linkLabel("Выбранные релизы", "Озвучки настраиваются на странице релиза")
+                }
+                .buttonStyle(.plain).groupedCard(.middle, fill: Color.primary.opacity(0.08))
+            } else {
+                NavigationLink { ProfileNotificationListsSelector(account: account) } label: {
+                    linkLabel("Уведомления из списков", nil)
+                }
+                .buttonStyle(.plain).groupedCard(.middle, fill: Color.primary.opacity(0.08))
+            }
+            NavigationLink { ProfileNotificationVoicesSelector(account: account) } label: {
+                linkLabel("Уведомления от озвучек", voiceSummary(preferences))
+            }
+            .buttonStyle(.plain).groupedCard(.middle, fill: Color.primary.opacity(0.08))
+            toggle(.firstEpisode, "Получать только одно уведомление",
+                   "Только от одной из выбранных озвучек, новая серия от которой выйдет первее", preferences, .last)
+        }
+    }
+
+    private func voiceSummary(_ preferences: NotificationPreferencesResponse) -> String {
+        let names = (preferences.typePreferences ?? []).compactMap { $0.type?.name }
+        guard !names.isEmpty else { return "От всех озвучек" }
+        let shown = names.prefix(3).joined(separator: ", ")
+        return names.count > 3 ? "От выбранных: \(shown) и ещё \(names.count - 3)" : "От выбранных: \(shown)"
+    }
+
+    private func linkLabel(_ title: String, _ subtitle: String?) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.ax(.body)).foregroundStyle(.primary)
+                if let subtitle {
+                    Text(subtitle).font(.ax(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 18)
+        .contentShape(Rectangle())
+    }
+
     @ViewBuilder
-    private func flag(_ flag: NotificationPreferenceFlag, _ preferences: NotificationPreferencesResponse) -> some View {
-        if let value = preferences.value(for: flag) {
-            Toggle(flag.title, isOn: Binding(get: { resource.value?.value(for: flag) ?? value }, set: { desired in
-                Task { await set(flag, desired: desired) }
-            }))
-            .disabled(isSaving || resource.isLoading || resource.errorMessage != nil)
-        } else { LabeledContent(flag.title, value: "Неизвестно") }
+    private func toggle(_ flag: NotificationPreferenceFlag, _ title: String, _ subtitle: String,
+                        _ preferences: NotificationPreferencesResponse, _ position: GroupedCard.Position) -> some View {
+        Group {
+            if let value = preferences.value(for: flag) {
+                Toggle(isOn: Binding(get: { resource.value?.value(for: flag) ?? value }, set: { desired in
+                    Task { await set(flag, desired: desired) }
+                })) { titleStack(title, subtitle) }
+                .disabled(isSaving || resource.isLoading || resource.errorMessage != nil)
+            } else {
+                HStack {
+                    titleStack(title, subtitle)
+                    Spacer()
+                    Text("Неизвестно").font(.ax(.caption)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .groupedCard(position, fill: Color.primary.opacity(0.08))
+    }
+
+    private func titleStack(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.ax(.body))
+            Text(subtitle).font(.ax(.subheadline)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func choose(_ mode: NotificationEpisodeMode) async {
+        guard !isSaving, let account, env.session.accountKey == account, let preferences = resource.value else { return }
+        let usesReleases = preferences.value(for: .selectedReleases) == true
+        switch mode {
+        case .releases:
+            if !usesReleases { await set(.selectedReleases, desired: true) }
+        case .allLists:
+            if usesReleases { await set(.selectedReleases, desired: false) }
+            isSaving = true
+            defer { isSaving = false }
+            do {
+                try await env.session.sendConfirmedAccountRequest(
+                    NotificationPreferenceEndpoints.editStatuses(Set(0...5)), for: account)
+                await load()
+            } catch {
+                if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
+            }
+        case .chosenLists:
+            if usesReleases { await set(.selectedReleases, desired: false) }
+            showsLists = true
+        }
     }
 
     private func load() async {
@@ -72,6 +193,77 @@ struct ProfileNotificationPreferencesView: View {
         } catch {
             if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
         }
+    }
+}
+
+/// Which releases new-episode notifications come from.
+enum NotificationEpisodeMode: String, CaseIterable, Identifiable {
+    case allLists, chosenLists, releases
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .allLists: return "Из всех моих списков"
+        case .chosenLists: return "Из выбранных списков"
+        case .releases: return "По выбранным релизам"
+        }
+    }
+
+    /// «Всех списков» is favourites and the five lists, ids 0 to 5.
+    static func of(selectedReleases: Bool, statusIDs: Set<Int>) -> NotificationEpisodeMode {
+        if selectedReleases { return .releases }
+        return statusIDs.isSuperset(of: Set(0...5)) ? .allLists : .chosenLists
+    }
+}
+
+/// One of the three pictured choices.
+private struct NotificationModeCard: View {
+    let mode: NotificationEpisodeMode
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                picture
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(0.75, contentMode: .fit)
+                    .background(Color.primary.opacity(isSelected ? 0.12 : 0.03),
+                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(isSelected ? Theme.accent : Color.primary.opacity(0.25), lineWidth: 2))
+                    .overlay(alignment: .bottomTrailing) {
+                        if isSelected {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).padding(8)
+                        }
+                    }
+                Text(mode.title).font(.ax(.caption)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).lineLimit(2, reservesSpace: true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(mode.title)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        VStack(spacing: 9) {
+            if mode == .releases {
+                ForEach(0..<2, id: \.self) { row in
+                    HStack(spacing: 9) {
+                        ForEach(0..<2, id: \.self) { column in
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color.primary.opacity(row == column ? 0.45 : 0.2))
+                        }
+                    }
+                }
+            } else {
+                ForEach(0..<4, id: \.self) { row in
+                    Capsule().fill(Color.primary.opacity(mode == .allLists || row < 2 ? 0.45 : 0.2)).frame(height: 7)
+                }
+            }
+        }
+        .padding(16)
     }
 }
 
