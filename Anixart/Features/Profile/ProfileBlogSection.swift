@@ -14,7 +14,7 @@ struct ProfileBlogSection: View {
     @State private var articles: Paginator<Article>?
     /// The same votes, reposts and record menu the feed has.
     @State private var actions: FeedActionsModel?
-    @State private var showsCreateInfo = false
+    @State private var showsEditor = false
     @State private var showsUpgradeDialog = false
 
     private var ownsProfile: Bool { viewer == env.session.viewerKey && viewer?.account?.profileID == profile.id }
@@ -39,7 +39,7 @@ struct ProfileBlogSection: View {
                 Button {
                     let minimum = ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles)
                     if ProfileBlogEntryPolicy.requiresUpgrade(profile: profile, channel: channel, minimum: minimum) { showsUpgradeDialog = true }
-                    else { showsCreateInfo = true }
+                    else if viewer?.account != nil { showsEditor = true }
                 } label: {
                     Label("Написать", systemImage: "pencil")
                         .font(.ax(.headline)).foregroundStyle(.primary)
@@ -73,18 +73,20 @@ struct ProfileBlogSection: View {
             if viewer == env.session.viewerKey { Task { await articles?.reload() } }
         }
         .onChange(of: env.session.viewerKey) { _, current in
-            if viewer != current { articles = nil; actions = nil; showsCreateInfo = false; showsUpgradeDialog = false }
+            if viewer != current { articles = nil; actions = nil; showsEditor = false; showsUpgradeDialog = false }
         }
         .fullScreenCover(isPresented: $showsUpgradeDialog) {
             ProfileBlogUpgradeDialog(score: profile.ratingScore ?? 0,
                                      minimum: ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles))
         }
-        .popupSheet(isPresented: $showsCreateInfo) {
-            // Do not create a blog merely by opening this information.
-            ProfileHelpSheet(title: "Добавить запись", paragraphs: [
-                "Просмотр записей доступен. Создание и редактирование записей в клиенте iOS пока не поддерживаются.",
-                "Существующий блог и обложка остаются доступны независимо от текущего уровня репутации."
-            ])
+        .popupSheet(isPresented: $showsEditor) {
+            // Opening the editor creates nothing; a blog appears only on publishing.
+            if let account = viewer?.account {
+                ArticleEditorView(channelID: channel?.isDeleted == true ? nil : channel?.id, account: account) {
+                    await retry()
+                    await articles?.reload()
+                }
+            }
         }
     }
 

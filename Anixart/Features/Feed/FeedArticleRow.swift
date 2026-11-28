@@ -16,6 +16,8 @@ struct FeedArticleRow: View {
     @State private var showsMore = false
     @State private var gallery: ProfileGalleryPresentation?
     @State private var report: ProfileReportPresentation?
+    /// Previewed blocks whose text really is cut off, as measured on screen.
+    @State private var cutBlocks: Set<Int> = []
 
     private var article: Article { actions.article(source) }
     private var blocks: [ArticleBlock] { article.payload?.blocks ?? [] }
@@ -31,7 +33,9 @@ struct FeedArticleRow: View {
                         let preceding = ProfileArticleMedia.urls(in: Array(blocks.prefix(offset))).count
                         gallery = ProfileGalleryPresentation(urls: ProfileArticleMedia.urls(in: blocks), initialIndex: preceding + index)
                     })
-                    .lineLimit(5)
+                    .modifier(RecordBlockPreview(block: block, articleID: article.id) { isCut in
+                        if isCut { cutBlocks.insert(offset) } else { cutBlocks.remove(offset) }
+                    })
                     .padding(.horizontal, block.type == "media" ? 0 : 16)
                 }
                 if let repost = article.repostArticle, let originalID = repost.id, originalID != article.id {
@@ -41,7 +45,7 @@ struct FeedArticleRow: View {
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                     }.buttonStyle(.plain).padding(.horizontal, 16)
                 }
-                if FeedRecordPreview.hidesSomething(blocks) {
+                if blocks.count > 3 || !cutBlocks.isEmpty {
                     NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
                         Text("Показать ещё").font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 6).contentShape(Rectangle())
@@ -201,18 +205,52 @@ struct FeedArticleRow: View {
 
 }
 
-/// Whether the three previewed blocks leave anything of a record out.
-enum FeedRecordPreview {
-    static let blockLimit = 3
-    /// About five lines of text on a phone, the preview's line limit.
-    static let textLimit = 200
+/// Cuts a text block of a feed preview to five lines and reports whether that hid
+/// anything: the same block is laid out unlimited behind it and the heights compared.
+/// Pictures and embeds are left alone.
+private struct RecordBlockPreview: ViewModifier {
+    let block: ArticleBlock
+    let articleID: Int
+    let onChange: (Bool) -> Void
 
-    static func hidesSomething(_ blocks: [ArticleBlock]) -> Bool {
-        if blocks.count > blockLimit { return true }
-        return blocks.contains { block in
-            let text = block.data?.text ?? ""
-            return text.count > textLimit || text.components(separatedBy: "<br").count > 5
+    private var isText: Bool { ["paragraph", "header", "quote", "list"].contains(block.type) }
+
+    func body(content: Content) -> some View {
+        if isText {
+            content
+                .lineLimit(5)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: RecordBlockHeights.self, value: ["visible": geometry.size.height])
+                    }
+                }
+                .background(alignment: .top) {
+                    ProfileArticleBlockView(block: block, articleID: articleID)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: RecordBlockHeights.self, value: ["full": geometry.size.height])
+                            }
+                        }
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+                .onPreferenceChange(RecordBlockHeights.self) { heights in
+                    onChange(ReleaseTextTruncation.needsExpansion(fullHeight: heights["full"] ?? 0,
+                                                                  visibleHeight: heights["visible"] ?? 0))
+                }
+        } else {
+            content
         }
+    }
+}
+
+private struct RecordBlockHeights: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
