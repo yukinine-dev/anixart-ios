@@ -30,6 +30,8 @@ struct EmbeddedPlayerView: View {
     @State private var model = EmbeddedPlayerModel()
     @State private var isShowingEnhanceExplainer = false
     @AppStorage(PlaybackPreferenceKey.smartSkip) private var smartSkip = true
+    @AppStorage(PlaybackPreferenceKey.landscapeOnly) private var landscapeOnly = true
+    private var playerOrientations: UIInterfaceOrientationMask { landscapeOnly ? .landscape : .allButUpsideDown }
 
     var body: some View {
         ZStack {
@@ -116,13 +118,13 @@ struct EmbeddedPlayerView: View {
         .persistentSystemOverlays(.hidden)
         // The Android player is landscape; ask for it rather than forcing it, so
         // a device with rotation locked still plays.
-        .onAppear { Orientation.pin(.landscape) }
+        .onAppear { Orientation.pin(playerOrientations) }
         .onDisappear { Orientation.pin(.all) }
         // The padlock is an orientation lock as well as a control lock, which is
         // what it is in the Android player: once it is on, tilting the phone
         // must not turn the picture.
         .onChange(of: model.isLocked) { _, locked in
-            Orientation.pin(locked ? Orientation.currentMask : .landscape)
+            Orientation.pin(locked ? Orientation.currentMask : playerOrientations)
         }
         .popupSheet(isPresented: $isShowingEnhanceExplainer) {
             VideoEnhanceExplainer {

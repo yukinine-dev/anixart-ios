@@ -61,7 +61,8 @@ struct CommentAuthorBadge: View {
                         reduceMotion: reduceMotion, resourceSaving: resourceSaving), showsPlaceholder: false)
                 }
             }
-            .frame(width: 22, height: 22)
+            // The height of the name's letters, as Android sizes it.
+            .frame(width: 20, height: 20)
             .clipped()
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }

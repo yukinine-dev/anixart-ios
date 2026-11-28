@@ -61,6 +61,31 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    /// Bytes of the finished downloads on disk. A downloaded stream is a folder.
+    func usedBytes() -> Int64 {
+        var total: Int64 = 0
+        for record in records {
+            guard let url = fileURL(for: record) else { continue }
+            let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+            if let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys)) {
+                for case let file as URL in files {
+                    guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
+                    total += Int64(values.totalFileAllocatedSize ?? 0)
+                }
+            }
+            if let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true {
+                total += Int64(values.totalFileAllocatedSize ?? 0)
+            }
+        }
+        return total
+    }
+
+    static func freeBytes() -> Int64? {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        return (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+    }
+
     func record(releaseID: Int, episodeNumber: Int) -> EpisodeDownloadRecord? {
         records.first { $0.id == Self.id(releaseID, episodeNumber) }
     }

@@ -27,124 +27,146 @@ struct ProfileEditorView: View {
     private var canEdit: Bool { account?.profileID == profileID && env.session.accountKey == account }
 
     var body: some View {
-        List {
+        ScrollView {
             ProfileAccountNotice(account: account)
             if canEdit, let preferences {
-                Section {
-                    NavigationLink {
-                        ProfilePhotoEditorView(kind: .avatar, profileID: profileID, account: account)
-                    } label: {
-                        HStack {
-                            ProfileEditorRow(title: "Изменить фото", subtitle: "Фото вашего профиля")
-                            Spacer()
-                            Avatar(url: AnixartURL.image(preferences.avatar), size: 44)
+                VStack(alignment: .leading, spacing: 22) {
+                    avatarHeader(preferences)
+
+                    group(nil) {
+                        NavigationLink {
+                            ProfileStatusEditorView(initialStatus: preferences.status ?? "", account: account)
+                        } label: {
+                            row("Статус", preferences.status?.isEmpty == false ? preferences.status : "Расскажите немного о себе")
                         }
+                        .editorCard(.first)
+                        NavigationLink { ProfileBadgesView(profileID: profileID, selecting: true, viewer: account?.viewerKey) } label: {
+                            row("Значок", preferences.badge?.name ?? "Значок не установлен")
+                        }
+                        .editorCard(.middle)
+                        NavigationLink { ProfileLoginEditorView(profileID: profileID, account: account) } label: {
+                            row("Никнейм", env.session.profile?.displayLogin)
+                        }
+                        .editorCard(.middle)
+                        NavigationLink { ProfileSocialEditorView(profileID: profileID, account: account) } label: {
+                            row("Социальные сети", "Укажите ссылки на свои страницы в соц. сетях")
+                        }
+                        .editorCard(.middle)
+                        NavigationLink {
+                            ProfilePhotoEditorView(kind: .cover, profileID: profileID, account: account)
+                        } label: {
+                            row("Обложка", preferences.channelId != nil ? "Обложка вашего блога" : "Для новой обложки нужен блог")
+                        }
+                        .editorCard(.last)
                     }
-                    NavigationLink {
-                        ProfilePhotoEditorView(kind: .cover, profileID: profileID, account: account)
-                    } label: {
-                        ProfileEditorRow(title: "Изменить обложку", subtitle: preferences.channelId != nil
-                            ? "Обложка вашего блога" : "Для новой обложки нужен блог")
-                    }
-                    NavigationLink {
-                        ProfileStatusEditorView(initialStatus: preferences.status ?? "", account: account)
-                    } label: {
-                        ProfileEditorRow(title: "Изменить статус", subtitle: preferences.status?.isEmpty == false ? preferences.status : "Расскажите немного о себе")
-                    }
-                    NavigationLink { ProfileLoginEditorView(profileID: profileID, account: account) } label: {
-                        ProfileEditorRow(title: "Изменить никнейм", subtitle: env.session.profile?.displayLogin)
-                    }
-                    NavigationLink { ProfileBadgesView(profileID: profileID, selecting: true, viewer: account?.viewerKey) } label: {
-                        ProfileEditorRow(title: "Изменить значок", subtitle: preferences.badge?.name ?? "Значок не установлен")
-                    }
-                    NavigationLink { ProfileSocialEditorView(profileID: profileID, account: account) } label: {
-                        ProfileEditorRow(title: "Мои социальные сети", subtitle: "Укажите ссылки на свои страницы в соц. сетях")
-                    }
-                } header: { header("Персонализация") }
-                .disabled(!canEdit)
+                    .disabled(!canEdit)
 
-                Section {
-                    NavigationLink { ProfileHiddenChannelsView(account: account) } label: { Text("Скрытые каналы") }
-                } header: { header("Лента") }
-                .disabled(!canEdit)
-
-                Section {
-                    privacyRow("Кто видит мою статистику, оценки и историю просмотра", field: .statistics, value: preferences.privacyStats)
-                    if let value = preferences.isIncognito {
-                        Toggle("Инкогнито", isOn: Binding(get: { resource.value?.isIncognito ?? value }, set: { desired in
-                            Task { await setIncognito(desired) }
-                        }))
-                        .disabled(!ProfileCapabilities.mayUseIncognito(privilegeLevel: info.value?.privilegeLevel) || info.isLoading)
-                    }
-                    privacyRow("Кто видит в профиле мои комментарии, коллекции, видео и друзей", field: .counts, value: preferences.privacyCounts)
-                    privacyRow("Кто видит мои социальные сети", field: .social, value: preferences.privacySocial)
-                    Menu {
-                        ForEach(FriendRequestPrivacy.allCases) { permission in
-                            Button { Task { await setPrivacy(.friendRequests, value: permission.rawValue) } } label: {
-                                if preferences.privacyFriendRequests == permission.rawValue {
-                                    Label(permission.title, systemImage: "checkmark")
-                                } else { Text(permission.title) }
+                    group("Приватность") {
+                        privacyRow("Статистика, оценки и история просмотра", field: .statistics, value: preferences.privacyStats)
+                            .editorCard(.first)
+                        privacyRow("Комментарии, коллекции, видео и друзья", field: .counts, value: preferences.privacyCounts)
+                            .editorCard(.middle)
+                        privacyRow("Социальные сети", field: .social, value: preferences.privacySocial)
+                            .editorCard(.middle)
+                        Menu {
+                            ForEach(FriendRequestPrivacy.allCases) { permission in
+                                Button { Task { await setPrivacy(.friendRequests, value: permission.rawValue) } } label: {
+                                    if preferences.privacyFriendRequests == permission.rawValue {
+                                        Label(permission.title, systemImage: "checkmark")
+                                    } else { Text(permission.title) }
+                                }
                             }
+                        } label: {
+                            row("Заявки в друзья",
+                                FriendRequestPrivacy(rawValue: preferences.privacyFriendRequests ?? 0)?.title, chevron: false)
                         }
-                    } label: {
-                        ProfileEditorRow(title: "Кто может отправлять мне заявки в друзья",
-                                         subtitle: FriendRequestPrivacy(rawValue: preferences.privacyFriendRequests ?? 0)?.title)
+                        .editorCard(preferences.isIncognito == nil ? .last : .middle)
+                        if let value = preferences.isIncognito {
+                            Toggle("Инкогнито", isOn: Binding(get: { resource.value?.isIncognito ?? value }, set: { desired in
+                                Task { await setIncognito(desired) }
+                            }))
+                            .disabled(!ProfileCapabilities.mayUseIncognito(privilegeLevel: info.value?.privilegeLevel) || info.isLoading)
+                            .padding(.horizontal, 18).padding(.vertical, 16)
+                            .editorCard(.last)
+                        }
                     }
-                    NavigationLink { ProfileBlockListView(account: account) } label: {
-                        ProfileEditorRow(title: "Блоклист", subtitle: "Пользователи, которым запрещён доступ к вашей странице")
-                    }
-                } header: { header("Приватность") }
-                .disabled(isSaving || !canEdit)
+                    .disabled(isSaving || !canEdit)
 
-                Section {
-                    NavigationLink { ProfileHealthView(account: account, channelID: preferences.channelId) } label: {
-                        ProfileEditorRow(title: "Здоровье аккаунта", subtitle: "История нарушений и ограничений")
+                    group(nil) {
+                        NavigationLink { ProfileBlockListView(account: account) } label: {
+                            row("Блоклист", "Список пользователей, которым запрещен доступ к Вашей странице")
+                        }
+                        .editorCard(.first)
+                        NavigationLink { ProfileHiddenChannelsView(account: account) } label: { row("Скрытые каналы", nil) }
+                            .editorCard(.last)
                     }
-                    NavigationLink { ProfileEmailEditorView(emailHint: preferences.emailHint, account: account) } label: {
-                        ProfileEditorRow(title: "Изменить Email", subtitle: preferences.emailHint ?? "Email учётной записи")
-                    }
-                    NavigationLink { ProfilePasswordEditorView(account: account) } label: {
-                        ProfileEditorRow(title: "Изменить пароль", subtitle: "Пароль учётной записи")
-                    }
-                } header: { header("Безопасность") }
-                .disabled(!canEdit)
+                    .disabled(!canEdit)
 
-                Section {
-                    ForEach(ProfilePreferenceEndpoints.Service.allCases) { service in
-                        HStack {
-                            NavigationLink(service.title) { ProfileServiceView(service: service, account: account) }
-                            if let bound = preferences.isBound(to: service) {
-                                Toggle(service.title, isOn: Binding(get: { resource.value?.isBound(to: service) ?? bound }, set: { desired in
-                                    if !desired, bound { pendingUnbind = service }
-                                }))
-                                .labelsHidden().disabled(!bound || isSaving)
-                            } else {
-                                Text("Неизвестно").foregroundStyle(.secondary)
+                    group("Аккаунт") {
+                        NavigationLink { ProfileEmailEditorView(emailHint: preferences.emailHint, account: account) } label: {
+                            row("Email", preferences.emailHint ?? "Email учётной записи")
+                        }
+                        .editorCard(.first)
+                        NavigationLink { ProfilePasswordEditorView(account: account) } label: {
+                            row("Пароль", "Пароль учётной записи")
+                        }
+                        .editorCard(.middle)
+                        NavigationLink { ProfileHealthView(account: account, channelID: preferences.channelId) } label: {
+                            row("Здоровье аккаунта", "История нарушений и ограничений")
+                        }
+                        .editorCard(.last)
+                    }
+                    .disabled(!canEdit)
+
+                    group("Привязка к сервисам") {
+                        let services = Array(ProfilePreferenceEndpoints.Service.allCases)
+                        ForEach(Array(services.enumerated()), id: \.element) { index, service in
+                            HStack {
+                                NavigationLink(service.title) { ProfileServiceView(service: service, account: account) }
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if let bound = preferences.isBound(to: service) {
+                                    Toggle(service.title, isOn: Binding(get: { resource.value?.isBound(to: service) ?? bound }, set: { desired in
+                                        if !desired, bound { pendingUnbind = service }
+                                    }))
+                                    .labelsHidden().disabled(!bound || isSaving)
+                                } else {
+                                    Text("Неизвестно").foregroundStyle(.secondary)
+                                }
                             }
+                            .padding(.horizontal, 18).padding(.vertical, 16)
+                            .editorCard(services.count == 1 ? .single : (index == 0 ? .first : (index == services.count - 1 ? .last : .middle)))
                         }
                     }
-                } header: { header("Привязка к сервисам") }
-                .disabled(!canEdit)
+                    .disabled(!canEdit)
 
-                Section {
-                    NavigationLink { ProfileDeletionView(account: account) } label: {
-                        ProfileEditorRow(title: "Удаление аккаунта", subtitle: "Запросить удаление или отменить ранее созданный запрос")
+                    group(nil) {
+                        NavigationLink { ProfileDeletionView(account: account) } label: {
+                            row("Удаление аккаунта", "Запросить удаление или отменить ранее созданный запрос")
+                        }
+                        .editorCard(.first)
+                        Button { confirmsSignOut = true } label: {
+                            Text("Выйти из аккаунта").font(.ax(.body)).foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 18).padding(.vertical, 18)
+                                .contentShape(Rectangle())
+                        }
+                        .editorCard(.last)
+                        .disabled(isSaving)
                     }
-                } header: { header("Аккаунт") }
-                .disabled(!canEdit)
-                ProfileSaveError(message: resource.errorMessage)
+                    .disabled(!canEdit)
+                    ProfileSaveError(message: resource.errorMessage)
+                }
+                .buttonStyle(.plain)
+                .padding()
             } else if canEdit {
                 ProfileResourceState(resource: resource, title: "Не удалось загрузить настройки", retry: load)
             }
         }
         .font(.ax(.body))
-        .listStyle(.plain)
         .navigationTitle("Редактирование")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) {
-            Button("Выйти", role: .destructive) { confirmsSignOut = true }.disabled(!canEdit || isSaving)
-        } }
         .refreshable { if !isSaving { await load() } }
         .task(id: env.session.profileRevision) { if !isSaving { await load() } }
         .onChange(of: env.session.accountKey) { _, current in
@@ -167,8 +189,39 @@ struct ProfileEditorView: View {
         } message: { Text(errorMessage ?? "") }
     }
 
-    private func header(_ text: String) -> some View {
-        Text(text).font(.ax(.subheadline, .medium)).foregroundStyle(Theme.accent).textCase(nil)
+    /// The avatar with its camera button, as at the top of the Android screen.
+    private func avatarHeader(_ preferences: ProfilePreferenceResponse) -> some View {
+        NavigationLink { ProfilePhotoEditorView(kind: .avatar, profileID: profileID, account: account) } label: {
+            Avatar(url: AnixartURL.image(preferences.avatar), size: 108)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "camera.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 36, height: 36).background(Theme.newBadge, in: Circle())
+                }
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityLabel("Изменить фото профиля")
+        .disabled(!canEdit)
+    }
+
+    private func group<Content: View>(_ title: String?, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: GroupedCard.spacing) {
+            if let title {
+                Text(title).font(.ax(.subheadline, .medium)).foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12).padding(.bottom, 8)
+            }
+            content()
+        }
+    }
+
+    private func row(_ title: String, _ subtitle: String?, chevron: Bool = true) -> some View {
+        HStack(spacing: 12) {
+            ProfileEditorRow(title: title, subtitle: subtitle)
+            if chevron {
+                Image(systemName: "chevron.right").font(.ax(.footnote, .semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 
     private func privacyRow(_ title: String, field: ProfilePreferenceEndpoints.PrivacyField, value: Int?) -> some View {
@@ -180,7 +233,7 @@ struct ProfileEditorView: View {
                 }
             }
         } label: {
-            ProfileEditorRow(title: title, subtitle: ProfilePrivacy(rawValue: value ?? 0)?.title)
+            row(title, ProfilePrivacy(rawValue: value ?? 0)?.title, chevron: false)
         }
         .foregroundStyle(.primary)
     }
@@ -232,6 +285,12 @@ struct ProfileEditorView: View {
         } catch {
             if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
         }
+    }
+}
+
+private extension View {
+    func editorCard(_ position: GroupedCard.Position) -> some View {
+        groupedCard(position, fill: Color.primary.opacity(0.08))
     }
 }
 

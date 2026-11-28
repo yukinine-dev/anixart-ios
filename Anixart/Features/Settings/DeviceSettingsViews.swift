@@ -22,6 +22,8 @@ enum PlaybackPreferenceKey {
     static let autoNext = "playback.autoNext"
     static let remembersPerRelease = "playback.remembersPerRelease"
     static let smartSkip = "playback.smartSkip"
+    /// The built-in player holds landscape; off lets it follow the device.
+    static let landscapeOnly = "playback.landscapeOnly"
 }
 
 enum AppColorSchemePreference: String, CaseIterable, Identifiable {
@@ -62,6 +64,7 @@ struct DevicePlaybackSettingsView: View {
     @AppStorage(PlaybackPreferenceKey.autoNext) private var autoNext = false
     @AppStorage(PlaybackPreferenceKey.remembersPerRelease) private var remembersPerRelease = true
     @AppStorage(PlaybackPreferenceKey.smartSkip) private var smartSkip = true
+    @AppStorage(PlaybackPreferenceKey.landscapeOnly) private var landscapeOnly = true
     private var player: Binding<String> {
         Binding(get: { preferences.alwaysAsk ? "ask" : preferences.choice.rawValue }, set: { value in
             if value == "ask" { preferences.save(choice: preferences.choice, alwaysAsk: true) }
@@ -90,12 +93,16 @@ struct DevicePlaybackSettingsView: View {
                 Toggle("Запоминать скорость и качество", isOn: $remembersPerRelease)
                 Toggle("Умный пропуск заставки", isOn: $smartSkip)
             } footer: { Text("Автопереход открывает следующую серию, когда текущая досмотрена до конца (встроенный плеер). Скорость и качество запоминаются для каждого релиза. Кнопка пропуска заставки появляется там, где вы пропускали её в прошлый раз, а в первый раз — в первые две с половиной минуты.") }
+            Section {
+                Toggle("Горизонтальное положение", isOn: $landscapeOnly)
+            } footer: { Text("Во встроенном плеере разрешить только горизонтальное положение.") }
             Section("Перемотка опенинга") {
                 Stepper("\(preferences.rewindSeconds) сек.", value: Binding(get: { min(600, max(0, preferences.rewindSeconds)) },
                                                                          set: { preferences.setRewindSeconds($0) }), in: 0...600, step: 5)
                 Text("Рекомендуемое время: 85 секунд (1 мин. 25 сек.).").font(.ax(.caption)).foregroundStyle(.secondary)
             }
         }
+        .settingsCardStyle()
         .navigationTitle("Воспроизведение").navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -167,7 +174,7 @@ struct DeviceAppearanceSettingsView: View {
                 }
             }
         }
-        .background(Theme.background)
+        .settingsCardStyle()
         .navigationTitle("Внешний вид").navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -198,6 +205,7 @@ struct DeviceDataSettingsView: View {
                 Button("Очистить кэш изображений", role: .destructive) { confirmsClear = true }
             }
         }
+        .settingsCardStyle()
         .navigationTitle("Управление данными").navigationBarTitleDisplayMode(.inline)
         .disabled(isBusy)
         .task { usedBytes = await ImageLoader.shared.cacheUsage() }
@@ -225,6 +233,7 @@ struct DeviceAdditionalSettingsView: View {
                 Text("Приостанавливает анимацию витрины и GIF-аватаров. Системная настройка уменьшения движения также учитывается.")
             }
         }
+        .settingsCardStyle()
         .navigationTitle("Дополнительно").navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -290,6 +299,7 @@ struct DeviceHapticsSettingsView: View {
                 Text("Экспериментально: вибрация на резкий всплеск громкости в звуке самой серии -- выстрел, взрыв, удар. Это не распознавание сцен, а реакция на громкость, поэтому может сработать и на громкую музыку. Действует только во встроенном плеере и применяется при открытии следующей серии или смене качества.")
             }
         }
+        .settingsCardStyle()
         .navigationTitle("Вибро-отклик").navigationBarTitleDisplayMode(.inline)
     }
 }

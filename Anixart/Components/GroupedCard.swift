@@ -23,6 +23,15 @@ extension View {
     }
 }
 
+extension View {
+    /// A settings page built from `Form` or `List`: rounded groups on a black page.
+    func settingsCardStyle() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Theme.popupBackground.ignoresSafeArea())
+            .environment(\.defaultMinListRowHeight, 58)
+    }
+}
+
 /// The wide dark pill under a profile section: «Все списки», «Все оценки».
 struct WideCardLabel: View {
     let title: String

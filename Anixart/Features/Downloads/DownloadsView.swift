@@ -7,6 +7,8 @@ struct DownloadsView: View {
     @State private var center = EpisodeDownloadCenter.shared
     @State private var playing: URL?
     @State private var confirmsClear = false
+    @State private var usedBytes: Int64 = 0
+    @State private var freeBytes: Int64?
     @AppStorage(DownloadPreferenceKey.quality) private var quality = 0
     @AppStorage(DownloadPreferenceKey.wifiOnly) private var wifiOnly = true
 
@@ -25,6 +27,22 @@ struct DownloadsView: View {
                     description: Text("В списке серий откройте меню ⋮ и выберите «Скачать все серии».")
                 )
                 .listRowBackground(Color.clear)
+            }
+            Section("Место на устройстве") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file))
+                            .font(.ax(.title2, .bold))
+                        Text("занято загрузками").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    }
+                    if let freeBytes, freeBytes + usedBytes > 0 {
+                        ProgressView(value: Double(usedBytes), total: Double(freeBytes + usedBytes))
+                    }
+                    Text("Скачано видео: \(center.records.filter { $0.state == .finished }.count)"
+                         + (freeBytes.map { " · Свободно \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file))" } ?? ""))
+                        .font(.ax(.caption)).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 6)
             }
             ForEach(groups, id: \.title) { group in
                 Section(group.title) {
@@ -51,6 +69,11 @@ struct DownloadsView: View {
                     Button("Удалить все загрузки", role: .destructive) { confirmsClear = true }
                 }
             }
+        }
+        .settingsCardStyle()
+        .task(id: center.records.filter { $0.state == .finished }.count) {
+            usedBytes = center.usedBytes()
+            freeBytes = EpisodeDownloadCenter.freeBytes()
         }
         .navigationTitle("Загрузки")
         .navigationBarTitleDisplayMode(.inline)
