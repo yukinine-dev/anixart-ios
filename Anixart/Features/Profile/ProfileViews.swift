@@ -303,6 +303,22 @@ struct ProfileView: View {
             .padding(.top, 2)
             .padding(.horizontal, 20)
 
+            // Roles the server gives some accounts (SMM, moderators and the like).
+            if let roles = profile.roles?.filter({ !($0.name ?? "").isEmpty }), !roles.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(roles.prefix(3)) { role in
+                        let color = ProfileRoleColor.color(role.color)
+                        Text(role.name ?? "")
+                            .font(.ax(.footnote, .semibold)).foregroundStyle(color)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(color.opacity(0.18), in: Capsule())
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+            }
+
             // The status line, then the friends, in the Android order.
             if let status = profile.status, !status.isEmpty {
                 Button { if ownsProfile { showsStatusEditor = true } } label: { Text(status) }
@@ -718,6 +734,16 @@ struct ProfileView: View {
     private func registered(_ profile: Profile) -> String? {
         guard let registerDate = profile.registerDate, registerDate > 0 else { return nil }
         return Format.date(Date(timeIntervalSince1970: TimeInterval(registerDate)))
+    }
+}
+
+/// A role colour as the server writes it, «#RRGGBB» with or without the hash.
+enum ProfileRoleColor {
+    static func color(_ hex: String?) -> Color {
+        var text = (hex ?? "").trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return Theme.accent }
+        return ThemeRGB(value).color
     }
 }
 

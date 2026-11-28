@@ -9,7 +9,7 @@ struct ProfileHeaderBackdrop: View {
     /// Draw upwards behind the status and navigation bars (not under the own-profile
     /// search header, which has a background of its own).
     var extendsUnderBar: Bool
-    @State private var tint: PosterTint?
+    @State private var wash: [Color] = []
 
     private static let height: CGFloat = 190
     private static let reach: CGFloat = 130
@@ -24,9 +24,12 @@ struct ProfileHeaderBackdrop: View {
                             image.resizable().scaledToFill()
                         } placeholder: { Rectangle().fill(.quaternary) }
                     } else {
-                        LinearGradient(colors: [(tint?.top ?? PosterTint.neutral.top).opacity(0.65),
-                                                (tint?.bottom ?? PosterTint.neutral.bottom).opacity(0.4)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                        ZStack {
+                            Color.black
+                            LinearGradient(colors: [(wash.first ?? PosterTint.neutral.top).opacity(0.55),
+                                                    (wash.last ?? PosterTint.neutral.bottom).opacity(0.22)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -37,7 +40,11 @@ struct ProfileHeaderBackdrop: View {
             .task(id: avatarURL) {
                 guard coverURL == nil, let avatarURL,
                       let thumbnail = await ImageLoader.shared.image(for: avatarURL, pixelSize: 64) else { return }
-                tint = PosterColorExtractor.tint(of: thumbnail)
+                // The most vivid hue (the blue of blue hair), then that of the right edge.
+                let main = PosterColorExtractor.dominantAccent(of: thumbnail)
+                let side = PosterColorExtractor.dominantAccent(of: thumbnail, in: PosterColorExtractor.rightEdge)
+                let average = PosterColorExtractor.tint(of: thumbnail)
+                wash = [main ?? average.top, side ?? main ?? average.bottom]
             }
     }
 }

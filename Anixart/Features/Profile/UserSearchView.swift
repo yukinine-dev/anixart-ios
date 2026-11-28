@@ -1,51 +1,86 @@
 import SwiftUI
 import AnixartKit
 
-/// "Поиск пользователей" from the profile header.
+/// Recent nickname searches, kept on this device only.
+enum UserSearchHistory {
+    static let key = "userSearch.history"
+    static let limit = 10
+
+    static func items(_ raw: String) -> [String] { raw.split(separator: "\n").map(String.init) }
+
+    static func adding(_ query: String, to raw: String) -> String {
+        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.count >= 2, !value.contains("\n") else { return raw }
+        let others = items(raw).filter { $0.localizedCaseInsensitiveCompare(value) != .orderedSame }
+        return ([value] + others).prefix(limit).joined(separator: "\n")
+    }
+}
+
+/// «Поиск пользователей», laid out as on Android: the field in the top line and the
+/// recent searches under it.
 @MainActor
 struct UserSearchView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
 
     @State private var viewer: ProfileViewerKey?
     @State private var query = ""
     @State private var paginator: Paginator<Profile>?
     @State private var searchTask: Task<Void, Never>?
+    @State private var opened: Profile?
+    @AppStorage(UserSearchHistory.key) private var history = ""
+    @FocusState private var isFocused: Bool
 
     init(viewer: ProfileViewerKey? = nil) { _viewer = State(initialValue: viewer) }
 
     var body: some View {
-        List {
-            ProfileViewerNotice(viewer: viewer)
-            if viewer == env.session.viewerKey, let paginator {
-                PaginatedContent(paginator: paginator, emptyTitle: "Никого не нашлось") { profile in
-                    NavigationLink {
-                        ProfileView(profileID: profile.id, viewer: viewer)
-                    } label: {
-                        HStack(spacing: Theme.Spacing.row) {
-                            Avatar(url: profile.avatarURL, size: 40, isOnline: profile.isOnline ?? false)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(profile.displayLogin).font(.ax(.headline))
-                                if let status = profile.status, !status.isEmpty {
-                                    Text(status)
-                                        .font(.ax(.caption))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.ax(.title3)).frame(width: 40, height: 44)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Назад")
+                TextField("Поиск пользователей", text: $query)
+                    .font(.ax(.title3))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($isFocused)
+                    .onSubmit { history = UserSearchHistory.adding(query, to: history) }
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark").frame(width: 40, height: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Очистить")
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+
+            List {
+                ProfileViewerNotice(viewer: viewer)
+                if viewer == env.session.viewerKey {
+                    if let paginator {
+                        PaginatedContent(paginator: paginator, emptyTitle: "Никого не нашлось") { profile in
+                            Button {
+                                history = UserSearchHistory.adding(profile.displayLogin, to: history)
+                                opened = profile
+                            } label: { ProfileFriendRow(profile: profile).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .listRowSeparator(.hidden)
                         }
+                    } else {
+                        historyRows
                     }
                 }
-            } else if viewer == env.session.viewerKey {
-                Text("Введите никнейм")
-                    .font(.ax(.subheadline))
-                    .foregroundStyle(.secondary)
             }
+            .listStyle(.plain)
         }
-        .listStyle(.plain)
-        .navigationTitle("Поиск пользователей")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Никнейм")
-        .task { if viewer == nil { viewer = env.session.viewerKey } }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $opened) { ProfileView(profileID: $0.id, viewer: viewer) }
+        .task {
+            if viewer == nil { viewer = env.session.viewerKey }
+            isFocused = true
+        }
         .onChange(of: env.session.viewerKey) { _, current in
             guard viewer != current else { return }
             searchTask?.cancel()
@@ -71,6 +106,28 @@ struct UserSearchView: View {
                 }
                 paginator = fresh
                 await fresh.loadFirstPageIfNeeded()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var historyRows: some View {
+        let items = UserSearchHistory.items(history)
+        if !items.isEmpty {
+            HStack {
+                Text("История поиска").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                Spacer()
+                Button("Очистить все") { history = "" }
+                    .buttonStyle(.borderless).font(.ax(.subheadline, .semibold)).foregroundStyle(.secondary)
+            }
+            .listRowSeparator(.hidden)
+            ForEach(items, id: \.self) { item in
+                Button { query = item } label: {
+                    Label(item, systemImage: "clock").font(.ax(.body)).foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .listRowSeparator(.hidden)
             }
         }
     }

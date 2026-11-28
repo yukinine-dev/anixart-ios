@@ -15,6 +15,7 @@ struct FeedArticleRow: View {
     var isCard = false
     @State private var showsMore = false
     @State private var gallery: ProfileGalleryPresentation?
+    @State private var report: ProfileReportPresentation?
 
     private var article: Article { actions.article(source) }
     private var blocks: [ArticleBlock] { article.payload?.blocks ?? [] }
@@ -40,10 +41,12 @@ struct FeedArticleRow: View {
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                     }.buttonStyle(.plain).padding(.horizontal, 16)
                 }
-                NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
-                    Text("Показать ещё").font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 6).contentShape(Rectangle())
-                }.buttonStyle(.plain).padding(.horizontal, 16)
+                if FeedRecordPreview.hidesSomething(blocks) {
+                    NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
+                        Text("Показать ещё").font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6).contentShape(Rectangle())
+                    }.buttonStyle(.plain).padding(.horizontal, 16)
+                }
                 footer.padding(.horizontal, 16)
                 if let comment = article.popularComment, let message = comment.message, !message.isEmpty {
                     popularComment(comment, message: message).padding(.horizontal, 16)
@@ -66,8 +69,40 @@ struct FeedArticleRow: View {
         .clipShape(RoundedRectangle(cornerRadius: isCard ? 24 : 0, style: .continuous))
         .padding(.horizontal, isCard ? 8 : 0)
         .popupSheet(isPresented: $showsMore) { FeedArticleMoreSheet(source: article, actions: actions) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
         .onChange(of: env.session.viewerKey) { _, current in if actions.viewer != current { showsMore = false; gallery = nil } }
+    }
+
+    /// The five entries Android offers for a record on a profile.
+    private var cardMenu: some View {
+        Menu {
+            NavigationLink(value: FeedRouteContext(route: .voters(article.id), viewer: actions.viewer)) {
+                Label("Оценили", systemImage: "hand.thumbsup")
+            }
+            NavigationLink(value: FeedRouteContext(route: .reposts(article.id), viewer: actions.viewer)) {
+                Label("Репостнули", systemImage: "arrowshape.turn.up.left")
+            }
+            ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)")) {
+                Label("Поделиться", systemImage: "square.and.arrow.up")
+            }
+            Button { UIPasteboard.general.url = AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)") } label: {
+                Label("Скопировать ссылку", systemImage: "doc.on.doc")
+            }
+            if article.isDeleted != true, let account = actions.viewer.account {
+                Button(role: .destructive) {
+                    report = ProfileReportPresentation(kind: .article, entityID: article.id,
+                                                       title: "Запись из канала \(article.channel?.title ?? "пользователя")",
+                                                       account: account)
+                } label: { Label("Пожаловаться", systemImage: "info.circle") }
+            }
+        } label: {
+            Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .foregroundStyle(.primary)
+        .accessibilityLabel("Действия с записью")
+        .disabled(!actions.hasCurrentViewer)
     }
 
     private var commentsRoute: FeedRoute {
@@ -96,18 +131,25 @@ struct FeedArticleRow: View {
                     }.foregroundStyle(.primary).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 Spacer(minLength: 0)
-                if channel.isSubscribed != true {
+                if article.isPinned == true, isCard {
+                    Label("Закреплено", systemImage: "pin.fill").font(.ax(.caption)).foregroundStyle(.secondary)
+                }
+                if !isCard, channel.isSubscribed != true {
                     FeedSubscribeButton(channel: channel, actions: actions)
-                } else if actions.blogRequestsSent.contains(channel.id) {
+                } else if !isCard, actions.blogRequestsSent.contains(channel.id) {
                     Text("Заявка отправлена").font(.ax(.caption)).foregroundStyle(.secondary)
                 }
             } else {
                 Text("Запись").font(.ax(.headline))
                 Spacer()
             }
-            Button { showsMore = true } label: {
-                Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Действия с записью").disabled(!actions.hasCurrentViewer)
+            if isCard {
+                cardMenu
+            } else {
+                Button { showsMore = true } label: {
+                    Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Действия с записью").disabled(!actions.hasCurrentViewer)
+            }
         }
     }
 
@@ -119,10 +161,6 @@ struct FeedArticleRow: View {
             NavigationLink(value: FeedRouteContext(route: .reposts(article.id), viewer: actions.viewer)) {
                 footerPill { Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left") }
             }.buttonStyle(.plain)
-            ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)")) {
-                footerPill { Image(systemName: "square.and.arrow.up") }
-            }
-            .buttonStyle(.plain).accessibilityLabel("Поделиться")
             Spacer(minLength: 0)
             voteButton(-1, symbol: "chevron.down")
             Text(Format.count(article.voteCount)).monospacedDigit()
@@ -138,47 +176,35 @@ struct FeedArticleRow: View {
             .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
     }
 
-    /// The comment the server picked for this record, in a frame. The author's own is
-    /// tagged; a high score frames it in green.
+    /// The comment the server picked for this record: the avatar and the words.
     private func popularComment(_ comment: PopularComment, message: String) -> some View {
-        let score = comment.voteCount ?? 0
-        let isAuthor = comment.profile.map { profile in
-            profile.id == article.author?.id || profile.id == article.channel?.blogProfileId
-        } ?? false
-        return NavigationLink(value: FeedRouteContext(route: commentsRoute, viewer: actions.viewer)) {
-            HStack(alignment: .top, spacing: 10) {
-                Avatar(url: AnixartURL.image(comment.profile?.avatar), size: 28)
-                VStack(alignment: .leading, spacing: 4) {
-                    if isAuthor { CommentAuthorTag() }
-                    Text(message).font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                }
+        NavigationLink(value: FeedRouteContext(route: commentsRoute, viewer: actions.viewer)) {
+            HStack(spacing: 12) {
+                Avatar(url: AnixartURL.image(comment.profile?.avatar), size: 32)
+                Text(message).font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                if score != 0 {
-                    Text(Format.count(score)).font(.ax(.caption, .semibold)).monospacedDigit()
-                        .foregroundStyle(Theme.scoreColor(score))
-                }
-            }
-            .padding(12)
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(score >= ProfileCommentPreviewCard.highlightScore
-                                  ? Theme.listColor(.watching).opacity(0.8) : Color.primary.opacity(0.14), lineWidth: 1)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private func voteButton(_ value: Int, symbol: String) -> some View {
-        Button { Task { _ = await actions.vote(article, value: value) } } label: {
-            Image(systemName: symbol).foregroundStyle(article.vote == value ? Theme.accent : Color.secondary)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-        .accessibilityLabel(value == 1 ? "Нравится" : "Не нравится")
-        .disabled(!actions.hasCurrentViewer || actions.pendingArticles.contains(article.id) || actions.articleRefreshNeeded.contains(article.id))
-    }
+}
 
+/// Whether the three previewed blocks leave anything of a record out.
+enum FeedRecordPreview {
+    static let blockLimit = 3
+    /// About five lines of text on a phone, the preview's line limit.
+    static let textLimit = 200
+
+    static func hidesSomething(_ blocks: [ArticleBlock]) -> Bool {
+        if blocks.count > blockLimit { return true }
+        return blocks.contains { block in
+            let text = block.data?.text ?? ""
+            return text.count > textLimit || text.components(separatedBy: "<br").count > 5
+        }
+    }
 }
 
 @MainActor

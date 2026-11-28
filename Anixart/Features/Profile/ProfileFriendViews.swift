@@ -9,6 +9,7 @@ struct FriendsView: View {
     @State private var model: ProfileFriendsModel?
     @State private var pendingRemoval: Profile?
     @State private var query = ""
+    @State private var openedFriend: Profile?
 
     init(profileID: Int, viewer: ProfileViewerKey? = nil) {
         self.profileID = profileID
@@ -52,7 +53,8 @@ struct FriendsView: View {
         }
         .listStyle(.plain)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Поиск по никнейму")
-        .navigationTitle(ownsProfile ? "Мои друзья" : "Список друзей")
+        .navigationTitle("Друзья")
+        .navigationDestination(item: $openedFriend) { ProfileView(profileID: $0.id, viewer: viewer) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .refreshable { await model?.load(refresh: true) }
@@ -80,10 +82,7 @@ struct FriendsView: View {
     private func actions(_ profile: Profile, group: ProfileFriendsModel.Group) -> some View {
         switch group {
         case .friends:
-            Menu {
-                Button("Удалить из друзей", role: .destructive) { pendingRemoval = profile }
-            } label: { Image(systemName: "ellipsis").padding(10) }
-            .accessibilityLabel("Действия с другом \(profile.displayLogin)")
+            if let viewer { FriendContactButton(profile: profile, viewer: viewer) }
         case .incoming:
             Button { Task { await model?.change(profile, action: .accept) } } label: { Image(systemName: "checkmark").padding(10) }
                 .buttonStyle(.borderless).accessibilityLabel("Принять заявку \(profile.displayLogin)")
@@ -93,6 +92,21 @@ struct FriendsView: View {
             Button { Task { await model?.change(profile, action: .cancel) } } label: { Image(systemName: "xmark").padding(10) }
                 .buttonStyle(.borderless).accessibilityLabel("Отменить заявку \(profile.displayLogin)")
         }
+    }
+
+    /// A button, not a link: a link would add a chevron to the row.
+    private func friendRow(_ profile: Profile, group: ProfileFriendsModel.Group, model: ProfileFriendsModel) -> some View {
+        HStack(spacing: 8) {
+            Button { openedFriend = profile } label: {
+                ProfileFriendRow(profile: profile).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // Contacting works on any friends list; answering requests only on the own one.
+            if ownsProfile || group == .friends {
+                actions(profile, group: group).disabled(model.savingIDs.contains(profile.id))
+            }
+        }
+        .listRowSeparator(.hidden)
     }
 
     @ViewBuilder
@@ -105,23 +119,24 @@ struct FriendsView: View {
                     if matches.isEmpty {
                         Text("Ничего не найдено").foregroundStyle(.secondary)
                     }
-                    ForEach(matches) { profile in
-                        HStack(spacing: 8) {
-                            NavigationLink { ProfileView(profileID: profile.id, viewer: viewer) } label: { ProfileFriendRow(profile: profile) }
-                            if ownsProfile { actions(profile, group: group).disabled(model.savingIDs.contains(profile.id)) }
-                        }
-                    }
+                    ForEach(matches) { profile in friendRow(profile, group: group, model: model) }
                 } else {
-                PaginatedContent(paginator: list, emptyTitle: "Друзей пока нет") { profile in
-                    HStack(spacing: 8) {
-                        NavigationLink { ProfileView(profileID: profile.id, viewer: viewer) } label: { ProfileFriendRow(profile: profile) }
-                        if ownsProfile { actions(profile, group: group).disabled(model.savingIDs.contains(profile.id)) }
+                    PaginatedContent(paginator: list, emptyTitle: "Друзей пока нет") { profile in
+                        friendRow(profile, group: group, model: model)
                     }
-                }
                 }
             } header: {
-                Text(title + (list.totalCount.map { " · \(Format.count($0))" } ?? ""))
+                HStack(spacing: 8) {
+                    Text(title).font(.ax(.headline)).foregroundStyle(.primary)
+                    if let total = list.totalCount {
+                        Text(Format.count(total)).font(.ax(.caption)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                }
+                .textCase(nil)
             }
+            .listSectionSeparator(.hidden)
         }
     }
 }

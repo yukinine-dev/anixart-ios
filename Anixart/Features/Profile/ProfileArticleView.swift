@@ -137,10 +137,6 @@ struct ProfileArticleView: View {
                 Button { showsReposts = true } label: {
                     footerPill { Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left") }
                 }
-                ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)")) {
-                    footerPill { Image(systemName: "square.and.arrow.up") }
-                }
-                .accessibilityLabel("Поделиться")
                 Spacer(minLength: 0)
                 Button { Task { await voteArticle(-1) } } label: {
                     Image(systemName: "chevron.down").foregroundStyle(article.vote == -1 ? Theme.accent : Color.secondary)
