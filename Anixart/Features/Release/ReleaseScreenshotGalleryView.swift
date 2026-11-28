@@ -12,6 +12,13 @@ struct ReleaseScreenshotGalleryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let presentation: ReleaseScreenshotPresentation
     @State private var model: ReleaseScreenshotGalleryModel?
+    /// The page the pager rests on; follows the finger and, animated, the arrow buttons.
+    @State private var position: Int?
+
+    init(presentation: ReleaseScreenshotPresentation) {
+        self.presentation = presentation
+        _position = State(initialValue: presentation.initialIndex)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -25,12 +32,7 @@ struct ReleaseScreenshotGalleryView: View {
                     } else if reduceMotion {
                         page(model.selectedIndex, model: model)
                     } else {
-                        TabView(selection: Binding(get: { model.selectedIndex }, set: { model.select($0) })) {
-                            ForEach(model.urls.indices, id: \.self) { index in
-                                page(index, model: model).tag(index)
-                            }
-                        }
-                        .tabViewStyle(.page(indexDisplayMode: .never))
+                        pager(model)
                     }
                 } else { ProgressView().tint(.white) }
             }
@@ -102,6 +104,38 @@ struct ReleaseScreenshotGalleryView: View {
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .background(.black.opacity(0.8))
+    }
+
+    /// A paging scroll view, one frame per screen with a gap between frames. A page-style
+    /// `TabView` was rebuilt while the finger was still moving (the model swaps its three
+    /// resident images as the selection changes) and the neighbouring frames touched, so
+    /// they read as one sheet.
+    private func pager(_ model: ReleaseScreenshotGalleryModel) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(model.urls.indices, id: \.self) { index in
+                    page(index, model: model)
+                        .padding(.horizontal, 10)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .scrollIndicators(.hidden)
+        // The swipe moves the selection; the buttons and VoiceOver move the pager.
+        .onChange(of: position) { _, page in
+            if let page { model.select(page) }
+        }
+        .onChange(of: model.selectedIndex) { _, index in
+            guard position != index else { return }
+            withAnimation(.smooth(duration: 0.3)) { position = index }
+        }
+        // The model ignores selections until it is active, and reloading it after the
+        // app returns must not leave the pager somewhere else.
+        .onAppear { position = model.selectedIndex }
     }
 
     @ViewBuilder
