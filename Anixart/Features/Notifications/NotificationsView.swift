@@ -7,6 +7,9 @@ import AnixartKit
 struct NotificationsView: View {
     @Environment(AppEnvironment.self) private var env
     @State private var model = NotificationsModel()
+    @State private var confirmsDelete = false
+    @State private var isDeleting = false
+    @State private var deleteError: String?
 
     var body: some View {
         List {
@@ -15,14 +18,18 @@ struct NotificationsView: View {
                 if env.session.state == .loading { ProgressView().frame(maxWidth: .infinity) }
                 else { SignInPromptView() }
             }
+            if env.session.isSignedIn { filterRow }
             if model.viewer == env.session.viewerKey, let paginator = model.paginator {
-                PaginatedContent(
-                    paginator: paginator,
-                    emptyTitle: "Уведомлений нет",
-                    emptyMessage: "Здесь появятся новые серии и заявки в друзья"
-                ) { notification in
+                if paginator.isEmpty {
+                    Text("Нет уведомлений").font(.ax(.body)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 420)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                PaginatedContent(paginator: paginator, showsEmptyState: false) { notification in
                     row(notification)
                 }
+                if let deleteError { Text(deleteError).font(.ax(.footnote)).foregroundStyle(.red) }
                 if let error = model.readError {
                     StatusMessageView(title: "Не удалось отметить уведомления прочитанными", message: error,
                                       retry: { await model.retryRead(session: env.session) })
@@ -31,24 +38,65 @@ struct NotificationsView: View {
         }
         .listStyle(.plain)
         .navigationTitle("Уведомления")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Удалить все уведомления?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) { Task { await deleteAll() } }
+            Button("Отмена", role: .cancel) { }
+        }
         .refreshable { await model.paginator?.reload() }
         .task(id: model.filter) { await model.load(session: env.session) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Тип уведомлений", selection: $model.filter) {
-                        ForEach(NotificationFeedFilter.allCases) { Text($0.title).tag($0) }
-                    }
-                } label: { Image(systemName: "line.3.horizontal.decrease") }
+                Button { confirmsDelete = true } label: { Image(systemName: "trash") }
+                    .disabled(isDeleting || model.paginator?.items.isEmpty != false)
+                    .accessibilityLabel("Удалить все уведомления")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { ProfileNotificationPreferencesView(account: model.viewer?.account ?? env.session.accountKey) } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "slider.horizontal.3")
                 }
+                .accessibilityLabel("Настройки уведомлений")
             }
         }
         .task(id: model.readCandidates) { await model.markReadIfNeeded(session: env.session) }
         .onChange(of: env.session.viewerKey) { _, current in model.invalidate(for: current) }
+    }
+
+    /// The filter as a capsule at the right edge, above the list.
+    private var filterRow: some View {
+        HStack {
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Тип уведомлений", selection: $model.filter) {
+                    ForEach(NotificationFeedFilter.allCases) { Text($0.title).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                    Text(model.filter == .all ? "Все уведомления" : model.filter.title).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                }
+                .font(.ax(.subheadline, .medium)).foregroundStyle(.primary)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(Color.primary.opacity(0.09), in: Capsule())
+            }
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    private func deleteAll() async {
+        guard !isDeleting, let account = env.session.accountKey else { return }
+        isDeleting = true
+        deleteError = nil
+        defer { isDeleting = false }
+        do {
+            try await env.session.sendConfirmedAccountRequest(NotificationEndpoints.deleteAll(), for: account)
+            await model.paginator?.reload()
+            await env.session.refreshNotificationCount()
+        } catch {
+            if !ProfileRequestFailure.isCancellation(error) { deleteError = Paginator<Release>.message(for: error) }
+        }
     }
 
     @ViewBuilder
