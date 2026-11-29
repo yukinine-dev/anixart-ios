@@ -422,18 +422,13 @@ struct ReleaseDetailView: View {
                         .padding(.vertical, 16)
                         .background(Color.primary.opacity(0.07), in: Capsule())
                 } else if release.isAnnouncement {
-                    // Android swaps the play button for an inert season pill.
-                    Text(release.announcementPillText)
+                    // Android swaps the play button for an inert grey pill with a clock.
+                    Label(release.announcementPillText, systemImage: "clock")
                         .font(.ax(.headline, .semibold))
-                        .tracking(1.5)
-                        .foregroundStyle(palette.text.color.opacity(0.9))
+                        .foregroundStyle(palette.text.color.opacity(0.85))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 18)
-                        // Measured on Android: left #4D485D to right #8C869F, i.e. the
-                        // lavender accent at ~33% rising to ~60%.
-                        .background(LinearGradient(colors: [palette.accent.color.opacity(0.33), palette.accent.color.opacity(0.6)],
-                                                   startPoint: .leading, endPoint: .trailing), in: Capsule())
-                        .accessibilityLabel("Выйдет: \(release.announcementPillText.lowercased())")
+                        .background(Color.primary.opacity(0.1), in: Capsule())
                 } else {
                     ReleasePlaybackButton(release: release, viewer: viewer)
                         .zIndex(1)

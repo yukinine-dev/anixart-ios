@@ -11,7 +11,7 @@ final class ReleaseWordingTests: XCTestCase {
     }
 
     func testAirDateReadsInMoscow() {
-        XCTAssertEqual(ReleaseWording.airDate(1_799_442_000), "9 января 2027")
+        XCTAssertEqual(ReleaseWording.airDate(1_799_442_000), "9 янв. 2027 г.")
         XCTAssertNil(ReleaseWording.airDate(0))
         XCTAssertNil(ReleaseWording.airDate(nil))
     }

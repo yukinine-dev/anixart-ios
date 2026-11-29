@@ -92,11 +92,9 @@ extension Release {
     /// «ВЕСНА 2027 ГОД» -- the pill Android shows in place of the play button
     /// while a title is still an announcement.
     public var announcementPillText: String {
-        // An exact air date wins over the season: «9 ЯНВАРЯ 2027».
-        if let date = ReleaseWording.airDate(airedOnDate) { return date.uppercased() }
-        if let seasonAndYear { return "\(seasonAndYear) год".uppercased() }
-        // Season unknown (Re:Zero 5): Android says «СКОРО», not the status name.
-        return "СКОРО"
+        // «Скоро · 9 янв. 2027 г.»; without an exact date just «Скоро».
+        if let date = ReleaseWording.airDate(airedOnDate) { return "Скоро · \(date)" }
+        return "Скоро"
     }
 
     public var episodeProgressText: String? {

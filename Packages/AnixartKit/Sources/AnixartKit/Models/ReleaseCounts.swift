@@ -15,13 +15,13 @@ public enum ReleaseWording {
         value % 10 == 0 ? "\(value / 10)" : "\(value / 10),\(value % 10)"
     }
 
-    /// «9 января 2027», as the server's air date reads in Moscow.
+    /// «9 янв. 2027 г.», as the server's air date reads in Moscow.
     public static func airDate(_ timestamp: Int?) -> String? {
         guard let timestamp, timestamp > 0 else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ru_RU")
         formatter.timeZone = TimeZone(identifier: "Europe/Moscow")
-        formatter.dateFormat = "d MMMM yyyy"
+        formatter.dateFormat = "d MMM yyyy 'г.'"
         return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
     }
 }
