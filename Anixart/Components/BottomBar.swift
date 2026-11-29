@@ -15,6 +15,12 @@ struct BottomBar: View {
     let showsSearch: Bool
     let onReselect: () -> Void
     let onSearch: () -> Void
+    /// The section under the finger while it is dragged along the pill.
+    @State private var dragged: RootView.Tab?
+    @State private var pillWidth: CGFloat = 0
+    @Namespace private var lens
+
+    private var highlighted: RootView.Tab { dragged ?? selection }
 
     var body: some View {
         glassGroup {
@@ -25,7 +31,18 @@ struct BottomBar: View {
                 }
             }
             .padding(6)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { pillWidth = geometry.size.width }
+                        .onChange(of: geometry.size.width) { _, width in pillWidth = width }
+                }
+            }
             .barGlass(in: Capsule())
+            .scaleEffect(dragged == nil ? 1 : 1.04)
+            .animation(.snappy(duration: 0.3, extraBounce: 0.12), value: dragged)
+            .highPriorityGesture(slide)
+            .sensoryFeedback(.selection, trigger: dragged) { _, new in new != nil }
 
             if showsSearch {
                 Button(action: onSearch) {
@@ -58,10 +75,37 @@ struct BottomBar: View {
         }
     }
 
+    /// Sliding along the pill moves the highlight with the finger; the section opens
+    /// when it is lifted. The pill is split into equal parts, so the target does not
+    /// jump while the highlighted label widens.
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                let target = Self.tab(at: value.location.x, width: pillWidth)
+                if target != dragged {
+                    withAnimation(.snappy(duration: 0.3, extraBounce: 0.12)) { dragged = target }
+                }
+            }
+            .onEnded { value in
+                let target = Self.tab(at: value.location.x, width: pillWidth)
+                withAnimation(.snappy(duration: 0.3, extraBounce: 0.12)) {
+                    if let target { selection = target }
+                    dragged = nil
+                }
+            }
+    }
+
+    static func tab(at x: CGFloat, width: CGFloat) -> RootView.Tab? {
+        let tabs = RootView.Tab.allCases
+        guard width > 0 else { return nil }
+        let index = Int((x / width * CGFloat(tabs.count)).rounded(.down))
+        return tabs[min(tabs.count - 1, max(0, index))]
+    }
+
     private func button(_ tab: RootView.Tab) -> some View {
-        let isSelected = selection == tab
+        let isSelected = highlighted == tab
         return Button {
-            if isSelected { onReselect() }
+            if selection == tab { onReselect() }
             else { withAnimation(.snappy(duration: 0.25)) { selection = tab } }
         } label: {
             HStack(spacing: 8) {
@@ -75,7 +119,13 @@ struct BottomBar: View {
             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             .padding(.horizontal, 15)
             .frame(height: 46)
-            .background(isSelected ? Theme.accent.opacity(0.28) : Color.clear, in: Capsule())
+            .background {
+                // One highlight that travels between the icons instead of fading.
+                if isSelected {
+                    Capsule().fill(Theme.accent.opacity(0.28))
+                        .matchedGeometryEffect(id: "lens", in: lens)
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

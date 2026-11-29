@@ -973,7 +973,7 @@ struct Avatar: View {
                     Image(uiImage: image).renderingMode(.original).resizable().scaledToFill()
                 } placeholder: { Circle().fill(.quaternary) }
             } else {
-                CachedAsyncImage(url: url, maxPixelSize: size) { $0.resizable().scaledToFill() } placeholder: { Circle().fill(.quaternary) }
+                CachedAsyncImage(url: url, maxPixelSize: size, upscalesSmall: true) { $0.resizable().interpolation(.high).scaledToFill() } placeholder: { Circle().fill(.quaternary) }
             }
         }
         .frame(width: size, height: size)

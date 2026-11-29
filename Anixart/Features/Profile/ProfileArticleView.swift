@@ -387,7 +387,7 @@ struct ProfileArticleBlockView: View {
         case "embed":
             VStack(alignment: .leading, spacing: 12) {
                 if let image = AnixartURL.image(block.data?.image) {
-                    CachedAsyncImage(url: image, maxPixelSize: 1200) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                    CachedAsyncImage(url: image, maxPixelSize: 600, upscalesSmall: true) { $0.resizable().interpolation(.high).scaledToFit() } placeholder: { Color.clear }
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 if let title = block.data?.title { ArticleInlineText(html: title, style: .headline) }
@@ -420,7 +420,7 @@ struct ProfileArticleBlockView: View {
             Color.clear
                 .aspectRatio(large ? mediaRatio(file) : 1.35, contentMode: .fit)
                 .overlay {
-                    CachedAsyncImage(url: AnixartURL.image(file.url), maxPixelSize: large ? 1200 : 600) { $0.resizable().scaledToFill() } placeholder: {
+                    CachedAsyncImage(url: AnixartURL.image(file.url), maxPixelSize: large ? 500 : 250, upscalesSmall: true) { $0.resizable().interpolation(.high).scaledToFill() } placeholder: {
                         Rectangle().fill(.quaternary).overlay { ProgressView() }
                     }
                 }

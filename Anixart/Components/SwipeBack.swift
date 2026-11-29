@@ -56,11 +56,18 @@ final class SwipeBackGesture: NSObject, UIGestureRecognizerDelegate {
         var view = window.hitTest(pan.location(in: window), with: nil)
         while let current = view {
             if current is UISlider || current is UITextField || current is UITextView { return false }
-            if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 { return false }
+            // A row that has been scrolled keeps the swipe to scroll back; at its start
+            // there is nothing to scroll, and the swipe goes back a page.
+            if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1 { return false }
             view = current.superview
         }
         return true
     }
+
+    /// Vertical scroll views must not silence the back swipe by starting first.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {
         guard gesture.state == .ended, let window,
