@@ -24,6 +24,20 @@ final class AppearanceProfileRegressionTests: XCTestCase {
         XCTAssertEqual(AppVisualTheme.allCases, [.original, .accented, .oled, .monet])
     }
 
+    func testRetiredThemesBecomeTheOriginalWithTheirColour() throws {
+        let cases: [(theme: AppVisualTheme, accent: AppAccentChoice?, expected: AppAccentChoice)] = [
+            (.accented, nil, .carmine), (.accented, .blue, .blue), (.monet, nil, .anixart), (.monet, .green, .green)
+        ]
+        for item in cases {
+            let storage = try defaults()
+            storage.set(item.theme.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
+            if let accent = item.accent { storage.set(accent.rawValue, forKey: DeviceAppearancePreferenceKey.accent) }
+            AppearanceMigration.run(storage)
+            XCTAssertEqual(storage.string(forKey: DeviceAppearancePreferenceKey.visualTheme), AppVisualTheme.original.rawValue)
+            XCTAssertEqual(AppAccentChoice.stored(storage.string(forKey: DeviceAppearancePreferenceKey.accent)), item.expected)
+        }
+    }
+
     func testOLEDBlackIsIndependentOfLightPreferenceAndOtherThemesRestoreIt() {
         let palette = AppThemePalette.make(theme: .oled, accent: .anixart, dark: false)
         XCTAssertEqual(palette.background, ThemeRGB(0x000000))

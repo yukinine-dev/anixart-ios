@@ -117,12 +117,11 @@ struct DarkThemeSettingsView: View {
     }
 }
 
-/// «Внешний вид»: the theme is chosen from small pictures of it, the accent from its
-/// colour, and everything else is a card with its value.
+/// «Внешний вид»: the accent colour with a sample of what it changes, and everything
+/// else is a card with its value.
 @MainActor
 struct DeviceAppearanceSettingsView: View {
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(DeviceAppearancePreferenceKey.visualTheme) private var visualTheme = AppVisualTheme.original.rawValue
     @AppStorage(DeviceAppearancePreferenceKey.accent) private var accent = AppAccentChoice.anixart.rawValue
     @AppStorage(DeviceAppearancePreferenceKey.deepBlack) private var deepBlack = false
     @AppStorage(ProfileWatchTimeFormat.storageKey) private var watchTime = ProfileWatchTimeFormat.daysAndHours.rawValue
@@ -151,15 +150,13 @@ struct DeviceAppearanceSettingsView: View {
         }
     }
 
-    private static let themes: [AppVisualTheme] = [.original, .accented, .monet]
     private static let launchTabs = [("home", "Главная"), ("discover", "Обзор"), ("bookmarks", "Закладки"), ("feed", "Лента")]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                group("Тема") {
-                    SettingsPageCard(position: .first) { themePicker }
-                    SettingsPageCard(position: .last) { accentPicker }
+                group("Акцентный цвет") {
+                    SettingsPageCard { accentPicker }
                 }
                 SettingsPageCard(position: .first) { AppIconPicker() }
                     .padding(.bottom, -21)
@@ -233,46 +230,28 @@ struct DeviceAppearanceSettingsView: View {
         }
     }
 
-    private var themePicker: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(Self.themes) { theme in
-                let isSelected = AppVisualTheme.stored(visualTheme) == theme
-                let palette = AppThemePalette.make(theme: theme, accent: AppAccentChoice.stored(accent),
-                                                   dark: scheme == .dark, deepBlack: deepBlack)
-                Button { ThemeTransition.perform { visualTheme = theme.rawValue } } label: {
-                    VStack(spacing: 8) {
-                        ThemePreview(palette: palette, isSelected: isSelected)
-                        Text(theme.shortTitle).font(.ax(.footnote, isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(theme.title)
-                .accessibilityHint(theme.detail)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-    }
+    /// «Лаванда» looks exactly like the standard colour, so it has no circle of its own.
+    private static let accents: [AppAccentChoice] = [.anixart, .carmine, .blue, .green, .amber]
 
     private var accentPicker: some View {
-        let selected = AppAccentChoice.stored(accent)
-        return VStack(alignment: .leading, spacing: 12) {
+        let stored = AppAccentChoice.stored(accent)
+        let selected: AppAccentChoice = stored == .lavender ? .anixart : stored
+        let palette = AppThemePalette.make(theme: .original, accent: selected, dark: scheme == .dark,
+                                           deepBlack: deepBlack)
+        return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Акцентный цвет").font(.ax(.body))
-                Text(selected.title).font(.ax(.subheadline)).foregroundStyle(.secondary)
+                Text(selected == .anixart ? "Стандартный" : selected.title).font(.ax(.body))
+                Text("Красит кнопки, ссылки, переключатели, галочки и подсветку выбранной вкладки. Фон, карточки и основной текст остаются прежними.")
+                    .font(.ax(.subheadline)).foregroundStyle(.secondary)
             }
             HStack(spacing: 0) {
-                ForEach(AppAccentChoice.allCases) { choice in
+                ForEach(Self.accents) { choice in
                     Button { ThemeTransition.perform { accent = choice.rawValue } } label: {
                         Circle().fill(choice.seed.color)
                             .frame(width: 32, height: 32)
                             .overlay {
                                 if choice == selected {
                                     Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                                } else if choice == .anixart {
-                                    Text("A").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
                                 }
                             }
                             .overlay(Circle().strokeBorder(Color.primary.opacity(choice == selected ? 0.9 : 0), lineWidth: 2).padding(-4))
@@ -280,11 +259,49 @@ struct DeviceAppearanceSettingsView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(choice.title)
+                    .accessibilityLabel(choice == .anixart ? "Стандартный" : choice.title)
                     .accessibilityAddTraits(choice == selected ? .isSelected : [])
                 }
             }
+            AccentSample(palette: palette)
         }
+    }
+}
+
+/// The parts of the app the accent colours, drawn in it.
+private struct AccentSample: View {
+    let palette: AppThemePalette
+
+    private var accent: Color { palette.accent.color }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Так это выглядит").font(.ax(.caption)).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Text("Кнопка").font(.ax(.subheadline, .semibold))
+                    // The accent is pale in the dark theme.
+                    .foregroundStyle(palette.accent.luminance > 0.35 ? Color.black : Color.white)
+                    .padding(.horizontal, 16).frame(height: 36)
+                    .background(accent, in: Capsule())
+                Text("Ссылка").font(.ax(.subheadline, .medium)).foregroundStyle(accent)
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(accent)
+                Toggle("Переключатель", isOn: .constant(true)).labelsHidden().tint(accent)
+                    .allowsHitTesting(false)
+            }
+            HStack(spacing: 8) {
+                Text("Выбранная вкладка").font(.ax(.subheadline, .medium))
+                    .padding(.horizontal, 14).frame(height: 34)
+                    .background(accent.opacity(0.3), in: Capsule())
+                Text("Другая").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).frame(height: 34)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Пример: кнопка, ссылка, галочка, переключатель и выбранная вкладка в акцентном цвете")
     }
 }
 
@@ -347,36 +364,6 @@ private struct AppIconPicker: View {
         } catch {
             failure = "Не удалось сменить иконку: \(error.localizedDescription)"
         }
-    }
-}
-
-/// A miniature page in the colours of a theme.
-private struct ThemePreview: View {
-    let palette: AppThemePalette
-    let isSelected: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Capsule().fill(palette.text.color.opacity(0.8)).frame(width: 36, height: 6)
-            ForEach(0..<2, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 6).fill(palette.surface.color).frame(height: 26)
-            }
-            Spacer(minLength: 0)
-            Capsule().fill(palette.accent.color).frame(height: 12)
-        }
-        .padding(10)
-        .frame(height: 118)
-        .frame(maxWidth: .infinity)
-        .background(palette.background.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(isSelected ? Color.primary.opacity(0.9) : Color.primary.opacity(0.2), lineWidth: isSelected ? 2.5 : 1))
-        .overlay(alignment: .topTrailing) {
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).padding(6)
-                    .foregroundStyle(palette.accent.color)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

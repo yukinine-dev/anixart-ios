@@ -56,7 +56,7 @@ struct SettingsView: View {
                              kind: .destination({ AnyView(DevicePlaybackSettingsView()) })),
             SettingsRowModel(icon: "arrow.down.to.line", title: "Загрузки", subtitle: "Качество, сеть, скачанные серии",
                              kind: .destination({ AnyView(DownloadsView()) })),
-            SettingsRowModel(icon: "paintpalette.fill", title: "Внешний вид", subtitle: "Тема, акцент, шрифт, вкладки по умолчанию",
+            SettingsRowModel(icon: "paintpalette.fill", title: "Внешний вид", subtitle: "Акцентный цвет, шрифт, вкладки по умолчанию",
                              kind: .destination({ AnyView(DeviceAppearanceSettingsView()) })),
             SettingsRowModel(icon: "internaldrive.fill", title: "Данные и память", subtitle: "Импорт и экспорт закладок, кэш",
                              kind: .destination({ AnyView(DeviceDataSettingsView()) })),

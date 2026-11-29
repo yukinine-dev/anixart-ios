@@ -12,15 +12,6 @@ enum AppVisualTheme: String, CaseIterable, Identifiable {
         case .monet: return "Monet-style"
         }
     }
-    /// Under the small picture of the theme.
-    var shortTitle: String {
-        switch self {
-        case .original: return "Оригинальная"
-        case .accented: return "Акцентная"
-        case .oled: return "OLED"
-        case .monet: return "Monet"
-        }
-    }
     var detail: String {
         switch self {
         case .original: return "Нейтральные поверхности и лавандовый акцент Anixart."
@@ -140,14 +131,27 @@ struct AppThemePalette: Equatable {
 }
 
 /// The separate «OLED» theme became the «Глубокий чёрный» switch. Whoever had it keeps
-/// the same look: dark, on black.
+/// the same look: dark, on black. The choice between the other themes is gone too; only
+/// the accent colour stays.
 enum AppearanceMigration {
     static func run(_ defaults: UserDefaults = .standard) {
         splitContinueSetting(defaults)
+        retireTintedThemes(defaults)
         guard defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme) == AppVisualTheme.oled.rawValue else { return }
         defaults.set(AppVisualTheme.original.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
         defaults.set(AppColorSchemePreference.dark.rawValue, forKey: DeviceAppearancePreferenceKey.colorScheme)
         defaults.set(true, forKey: DeviceAppearancePreferenceKey.deepBlack)
+    }
+
+    /// «Акцентная» drew the standard accent as carmine, so that colour is kept for it.
+    private static func retireTintedThemes(_ defaults: UserDefaults) {
+        let theme = AppVisualTheme.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme))
+        guard theme == .accented || theme == .monet else { return }
+        if theme == .accented,
+           AppAccentChoice.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.accent)) == .anixart {
+            defaults.set(AppAccentChoice.carmine.rawValue, forKey: DeviceAppearancePreferenceKey.accent)
+        }
+        defaults.set(AppVisualTheme.original.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
     }
 
     /// Runs once: later the two switches live their own lives.
