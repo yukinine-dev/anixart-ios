@@ -222,48 +222,10 @@ private struct NotificationModeCard: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                picture
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(0.75, contentMode: .fit)
-                    .background(Color.primary.opacity(isSelected ? 0.12 : 0.03),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(isSelected ? Theme.accent : Color.primary.opacity(0.25), lineWidth: 2))
-                    .overlay(alignment: .bottomTrailing) {
-                        if isSelected {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).padding(8)
-                        }
-                    }
-                Text(mode.title).font(.ax(.caption)).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).lineLimit(2, reservesSpace: true)
-            }
+        PictureChoiceCard(title: mode.title, isSelected: isSelected, action: action) {
+            if mode == .releases { GridLayoutPicture() }
+            else { ListLayoutPicture(bright: mode == .allLists ? 4 : 2) }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(mode.title)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-    }
-
-    @ViewBuilder
-    private var picture: some View {
-        VStack(spacing: 9) {
-            if mode == .releases {
-                ForEach(0..<2, id: \.self) { row in
-                    HStack(spacing: 9) {
-                        ForEach(0..<2, id: \.self) { column in
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.primary.opacity(row == column ? 0.45 : 0.2))
-                        }
-                    }
-                }
-            } else {
-                ForEach(0..<4, id: \.self) { row in
-                    Capsule().fill(Color.primary.opacity(mode == .allLists || row < 2 ? 0.45 : 0.2)).frame(height: 7)
-                }
-            }
-        }
-        .padding(16)
     }
 }
 

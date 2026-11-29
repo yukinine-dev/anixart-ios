@@ -140,22 +140,13 @@ struct DeviceAppearanceSettingsView: View {
             Text("Вид отображения релизов").font(.ax(.body))
             HStack(alignment: .top, spacing: 16) {
                 ForEach(ReleaseDisplayStyle.allCases) { style in
-                    let isSelected = releaseDisplay == style.rawValue
-                    Button { releaseDisplay = style.rawValue } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: style == .list ? "list.bullet" : "square.grid.3x2")
-                                .font(.system(size: 30))
-                                .frame(width: 92, height: 108)
-                                .background(Color.primary.opacity(isSelected ? 0.14 : 0.05),
-                                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0.25), lineWidth: isSelected ? 2.5 : 1))
-                            Text(style.title).font(.ax(.footnote, isSelected ? .semibold : .regular))
-                        }
+                    PictureChoiceCard(title: style.title, isSelected: releaseDisplay == style.rawValue,
+                                      action: { releaseDisplay = style.rawValue }) {
+                        if style == .list { ListLayoutPicture() } else { GridLayoutPicture() }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .frame(maxWidth: 110)
                 }
+                Spacer(minLength: 0)
             }
         }
     }
