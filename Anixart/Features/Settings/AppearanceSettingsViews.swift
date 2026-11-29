@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 /// One card of a settings page, part of a group with MD3 corners.

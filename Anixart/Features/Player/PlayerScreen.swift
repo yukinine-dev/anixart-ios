@@ -55,8 +55,8 @@ struct PlayerScreen: View {
                     onWebFallback: webFallbackAction
                 )
             case .external:
-                if let url = target.variants.first?.url {
-                    ExternalHandoff(url: url) { dismiss() }
+                if !target.variants.isEmpty {
+                    ExternalHandoff(variants: target.variants) { dismiss() }
                 } else {
                     unavailable
                 }
@@ -248,41 +248,87 @@ struct PlayerScreen: View {
     }
 }
 
-/// "Сторонний плеер": hands the stream to whatever is installed and closes.
-@MainActor
+/// The application a video link is handed to. MX Player of the Android list does not
+/// exist on iOS.
+enum ExternalPlayerApp: String, CaseIterable, Identifiable {
+    case ask, vlc, infuse
+    static let storageKey = "playback.externalPlayer"
+    static let qualityKey = "playback.externalQuality"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .ask: return "Спрашивать"
+        case .vlc: return "VLC"
+        case .infuse: return "Infuse"
+        }
+    }
+
+    /// The address that opens `video` in the application, by its documented
+    /// x-callback form.
+    func address(for video: URL) -> URL? {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        guard let encoded = video.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        switch self {
+        case .ask: return nil
+        case .vlc: return URL(string: "vlc-x-callback://x-callback-url/stream?url=" + encoded)
+        case .infuse: return URL(string: "infuse://x-callback-url/play?url=" + encoded)
+        }
+    }
+}
+
+/// Hands the stream to another player, asking for the quality and the player when the
+/// settings say to ask.
 struct ExternalHandoff: View {
     @Environment(\.openURL) private var openURL
+    @AppStorage(ExternalPlayerApp.storageKey) private var app = ExternalPlayerApp.ask.rawValue
+    @AppStorage(ExternalPlayerApp.qualityKey) private var quality = StreamQualityPick.ask
 
-    let url: URL
+    let variants: [StreamVariant]
     let onDone: () -> Void
 
-    @State private var didOpen = false
+    @State private var chosen: StreamVariant?
     @State private var failed = false
 
+    private var selected: StreamVariant? {
+        if let chosen { return chosen }
+        if variants.count == 1 { return variants.first }
+        return quality == StreamQualityPick.ask ? nil : StreamQualityPick.pick(variants, wanted: quality)
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
-            if failed {
-                StatusMessageView(
-                    title: "Сторонний плеер не найден",
-                    message: "Установите плеер, который открывает видео по ссылке, или выберите другой вариант",
-                    systemImage: "square.and.arrow.up"
-                )
+        VStack(spacing: 14) {
+            if let selected {
+                if let player = ExternalPlayerApp(rawValue: app), player != .ask {
+                    open(player, selected)
+                } else {
+                    ForEach(ExternalPlayerApp.allCases.filter { $0 != .ask }) { open($0, selected) }
+                    ShareLink(item: selected.url) { Label("Другое приложение", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(.bordered)
+                }
             } else {
-                ProgressView().tint(.white)
+                Text("Качество").font(.ax(.headline)).foregroundStyle(.white)
+                ForEach(variants) { variant in
+                    Button(variant.label) { chosen = variant }.buttonStyle(.bordered)
+                }
+            }
+            if failed {
+                Text("Приложение не открылось. Проверьте, что оно установлено.")
+                    .font(.ax(.subheadline)).foregroundStyle(.white).multilineTextAlignment(.center)
             }
             Button("Закрыть") { onDone() }
                 .buttonStyle(.bordered)
         }
-        .task {
-            guard !didOpen else { return }
-            didOpen = true
+        .padding()
+    }
+
+    private func open(_ player: ExternalPlayerApp, _ variant: StreamVariant) -> some View {
+        Button("Открыть в \(player.title)") {
+            guard let url = player.address(for: variant.url) else { return }
             openURL(url) { accepted in
-                if accepted {
-                    onDone()
-                } else {
-                    failed = true
-                }
+                if accepted { onDone() } else { failed = true }
             }
         }
+        .buttonStyle(.borderedProminent)
     }
 }

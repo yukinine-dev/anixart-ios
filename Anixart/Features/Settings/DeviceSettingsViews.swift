@@ -1,4 +1,5 @@
 import SwiftUI
+import AnixartKit
 
 enum DeviceAppearancePreferenceKey {
     static let colorScheme = "appearance.colorScheme"
@@ -70,6 +71,8 @@ struct DevicePlaybackSettingsView: View {
     @AppStorage(PlaybackPreferenceKey.smartSkip) private var smartSkip = true
     @AppStorage(PlaybackPreferenceKey.landscapeOnly) private var landscapeOnly = true
     @AppStorage(PlaybackPreferenceKey.continuesFromLast) private var continuesFromLast = true
+    @AppStorage(ExternalPlayerApp.storageKey) private var externalPlayer = ExternalPlayerApp.ask.rawValue
+    @AppStorage(ExternalPlayerApp.qualityKey) private var externalQuality = StreamQualityPick.ask
     private var player: Binding<String> {
         Binding(get: { preferences.alwaysAsk ? "ask" : preferences.choice.rawValue }, set: { value in
             if value == "ask" { preferences.save(choice: preferences.choice, alwaysAsk: true) }
@@ -117,7 +120,18 @@ struct DevicePlaybackSettingsView: View {
             } footer: { Text("Автопереход открывает следующую серию, когда текущая досмотрена до конца (встроенный плеер). Скорость и качество запоминаются для каждого релиза. Кнопка пропуска заставки появляется там, где вы пропускали её в прошлый раз, а в первый раз — в первые две с половиной минуты.") }
             Section {
                 Toggle("Продолжать с прошлого просмотра", isOn: $continuesFromLast)
-            } footer: { Text("Кнопка «Смотреть» становится «Продолжить», пока серия не досмотрена.") }
+            } footer: { Text("Кнопка «Смотреть» становится «Продолжить», а серии сразу открываются в озвучке и источнике прошлого просмотра. Озвучка и источник запоминаются на этом устройстве.") }
+            Section("Сторонний видеоплеер") {
+                Picker("Сторонний плеер", selection: $externalPlayer) {
+                    ForEach(ExternalPlayerApp.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                Picker("Приоритет качества в стороннем плеере", selection: $externalQuality) {
+                    Text("Спрашивать").tag(StreamQualityPick.ask)
+                    Text("Максимально доступное").tag(StreamQualityPick.highest)
+                    Text("Минимально доступное").tag(StreamQualityPick.lowest)
+                    ForEach([360, 480, 720, 1080, 1440, 2160], id: \.self) { Text("\($0)p").tag($0) }
+                }
+            }
             Section {
                 Toggle("Горизонтальное положение", isOn: $landscapeOnly)
             } footer: { Text("Во встроенном плеере разрешить только горизонтальное положение.") }

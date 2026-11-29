@@ -232,7 +232,7 @@ final class EpisodePickerViewModel {
         episodes = sorted(episodes)
     }
 
-    func select(type: EpisodeType) async {
+    func select(type: EpisodeType, preferredSourceID: Int? = nil) async {
         guard hasCurrentViewer, !Task.isCancelled else { return }
         selectionGeneration += 1
         episodesGeneration += 1
@@ -265,7 +265,8 @@ final class EpisodePickerViewModel {
 
             // Prefer a hosting the built-in player can actually open, when one
             // exists at all.
-            let preferred = loaded.first(where: hasDirectStream) ?? loaded.first
+            let preferred = loaded.first { $0.id == preferredSourceID }
+                ?? loaded.first(where: hasDirectStream) ?? loaded.first
             // The source chips are already interactive while prefetching. Do not
             // replace an explicit choice with the automatically preferred source.
             if selectedSource == nil, let preferred { await select(source: preferred) }

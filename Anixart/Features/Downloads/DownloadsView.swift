@@ -1,5 +1,6 @@
 import AVKit
 import SwiftUI
+import AnixartKit
 
 /// «Загрузки»: downloaded episodes, the queue, and the download settings.
 @MainActor
@@ -53,9 +54,9 @@ struct DownloadsView: View {
             }
             Section {
                 Picker("Качество загрузки", selection: $quality) {
-                    Text("Максимально доступное").tag(0)
-                    // No picture is one line tall, so this always ends at the lowest one.
-                    Text("Минимально доступное").tag(1)
+                    Text("Спрашивать").tag(StreamQualityPick.ask)
+                    Text("Максимально доступное").tag(StreamQualityPick.highest)
+                    Text("Минимально доступное").tag(StreamQualityPick.lowest)
                     Text("360p").tag(360)
                     Text("480p").tag(480)
                     Text("720p").tag(720)

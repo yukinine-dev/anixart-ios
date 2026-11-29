@@ -18,6 +18,8 @@ struct EpisodeDownloadRecord: Codable, Identifiable, Equatable {
     /// path changes between installs, so an absolute path would go stale).
     var relativePath: String?
     var message: String?
+    /// The answer to «Спрашивать»; nil follows the setting.
+    var quality: Int?
 }
 
 /// Offline episodes, as in the Android beta 3 «Загрузки»: episodes are fetched into the
@@ -93,7 +95,7 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
     /// Queues episodes of one release. Episodes already queued or finished are skipped.
     /// Returns how many were added.
     @discardableResult
-    func enqueue(release: Release, episodes: [Episode]) -> Int {
+    func enqueue(release: Release, episodes: [Episode], quality: Int? = nil) -> Int {
         lastError = nil
         var added = 0
         for episode in episodes {
@@ -103,7 +105,8 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
             records.removeAll { $0.id == id }
             records.append(EpisodeDownloadRecord(
                 id: id, releaseID: release.id, releaseTitle: release.displayTitle, posterURL: release.posterURL,
-                episodeNumber: number, episodeName: episode.displayName, state: .queued, progress: 0
+                episodeNumber: number, episodeName: episode.displayName, state: .queued, progress: 0,
+                quality: quality
             ))
             pendingEpisodes[id] = episode
             added += 1
@@ -151,7 +154,8 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
         Task { [weak self] in
             let target = await PlaybackResolver.shared.target(for: episode)
             guard let self else { return }
-            guard let variant = Self.pick(from: target.variants) else {
+            let wanted = record.quality ?? UserDefaults.standard.integer(forKey: DownloadPreferenceKey.quality)
+            guard let variant = StreamQualityPick.pick(target.variants, wanted: wanted) else {
                 self.fail(record.id, "Для этой серии нет прямой ссылки на видео. Скачать можно серии, которые открываются во встроенном плеере.")
                 return
             }
@@ -165,15 +169,6 @@ final class EpisodeDownloadCenter: NSObject, AVAssetDownloadDelegate {
             self.tasks[record.id] = task
             task.resume()
         }
-    }
-
-    /// Picks the quality chosen in Настройки → Загрузки: the tallest not above it, or the
-    /// tallest available when none is set.
-    private static func pick(from variants: [StreamVariant]) -> StreamVariant? {
-        let wanted = UserDefaults.standard.integer(forKey: DownloadPreferenceKey.quality)
-        let sorted = variants.sorted { ($0.height ?? 0) > ($1.height ?? 0) }
-        guard wanted > 0 else { return sorted.first }
-        return sorted.first { ($0.height ?? 0) > 0 && ($0.height ?? 0) <= wanted } ?? sorted.last
     }
 
     private func ensureSession() -> AVAssetDownloadURLSession {

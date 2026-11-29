@@ -17,6 +17,10 @@ struct EpisodePickerView: View {
     @AppStorage("episodePicker.pinnedVoiceovers") private var pinnedRaw = ""
     @Namespace private var kindHighlight
     @State private var kindMotion = SelectionMotionIntent<EpisodePickerViewModel.Kind>()
+    @AppStorage(PlaybackPreferenceKey.continuesFromLast) private var continuesFromLast = true
+    @State private var resumedType: EpisodeType?
+    /// Once per visit: coming back from the list must show the choice.
+    @State private var didResume = false
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
@@ -54,9 +58,18 @@ struct EpisodePickerView: View {
                 model = EpisodePickerViewModel(release: release, session: env.session, viewer: viewer)
             }
             await model?.loadTypes()
+            if continuesFromLast, !didResume, let types = model?.types, !types.isEmpty {
+                didResume = true
+                if let last = LastPlaybackPick.typeID(releaseID: release.id) {
+                    resumedType = types.first { $0.id == last }
+                }
+            }
+        }
+        .navigationDestination(item: $resumedType) { type in
+            EpisodeListView(release: release, type: type, viewer: viewer)
         }
         .onChange(of: env.session.viewerKey) { _, current in
-            if viewer != current { model?.invalidate(); kindMotion.reset() }
+            if viewer != current { model?.invalidate(); kindMotion.reset(); resumedType = nil }
         }
     }
 
@@ -299,6 +312,8 @@ struct EpisodeListView: View {
     @State private var showsDownloads = false
     @State private var isPreparingDownload = false
     @State private var report: ProfileReportPresentation?
+    /// Episodes waiting for the answer to «Качество загрузки».
+    @State private var askedDownload: [Episode] = []
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
@@ -342,6 +357,18 @@ struct EpisodeListView: View {
                             Task { await model.markWatched(episode, watched: true) }
                         }
                     )
+                    .onChange(of: launcher.pendingEpisode?.id) { _, playing in
+                        guard playing != nil, let source = model.selectedSource else { return }
+                        LastPlaybackPick.store(typeID: type.id, sourceID: source.id, releaseID: release.id)
+                    }
+                    .confirmationDialog("Качество загрузки", isPresented: Binding(
+                        get: { !askedDownload.isEmpty }, set: { if !$0 { askedDownload = [] } }
+                    ), titleVisibility: .visible) {
+                        ForEach(Self.askedQualities, id: \.0) { quality in
+                            Button(quality.1) { add(askedDownload, quality: quality.0); askedDownload = [] }
+                        }
+                        Button("Отмена", role: .cancel) { askedDownload = [] }
+                    }
                     // The built-in player reports a natural end here; with
                     // «Следующая серия автоматически» on, the next one opens.
                     .onChange(of: PlaybackEvents.shared.endedCount) { _, _ in
@@ -418,7 +445,7 @@ struct EpisodeListView: View {
                 let fresh = EpisodePickerViewModel(release: release, session: env.session, viewer: viewer)
                 model = fresh
                 launcher = EpisodeLauncher(preferences: PlaybackPreferences())
-                await fresh.select(type: type)
+                await fresh.select(type: type, preferredSourceID: LastPlaybackPick.sourceID(releaseID: release.id, typeID: type.id))
             }
         }
         .onChange(of: env.session.viewerKey) { _, current in
@@ -460,12 +487,24 @@ struct EpisodeListView: View {
                                        message: "Этот источник не отдаёт прямую ссылку на видео. Выберите источник со значком ▶ рядом с названием: скачать можно только то, что открывается во встроенном плеере.")
                 return
             }
-            let added = EpisodeDownloadCenter.shared.enqueue(release: release, episodes: wanted)
-            notice = EpisodeNotice(title: "Загрузки",
-                                   message: added > 0 ? "Добавлено серий: \(added)." : "Эти серии уже есть в загрузках.",
-                                   offersDownloads: true)
+            if UserDefaults.standard.integer(forKey: DownloadPreferenceKey.quality) == StreamQualityPick.ask {
+                askedDownload = wanted
+            } else {
+                add(wanted, quality: nil)
+            }
         }
     }
+
+    private func add(_ episodes: [Episode], quality: Int?) {
+        let added = EpisodeDownloadCenter.shared.enqueue(release: release, episodes: episodes, quality: quality)
+        notice = EpisodeNotice(title: "Загрузки",
+                               message: added > 0 ? "Добавлено серий: \(added)." : "Эти серии уже есть в загрузках.",
+                               offersDownloads: true)
+    }
+
+    private static let askedQualities = [(StreamQualityPick.highest, "Максимально доступное"),
+                                         (StreamQualityPick.lowest, "Минимально доступное"),
+                                         (360, "360p"), (480, "480p"), (720, "720p"), (1080, "1080p")]
 
     private func reportEpisode(_ episode: Episode) {
         guard viewer == env.session.viewerKey else { return }
