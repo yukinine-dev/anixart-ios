@@ -371,6 +371,7 @@ struct ProfileCommentsAtLocationView: View {
     @State private var sort: ProfileCommentSort = .newest
     @State private var votingIDs = Set<Int>()
     @State private var actionError: String?
+    @State private var openedThread: ProfileComment?
 
     var authorProfileID: Int?
 
@@ -387,28 +388,27 @@ struct ProfileCommentsAtLocationView: View {
                 if composer.viewer == env.session.viewerKey, let paginator {
                     ProfileCommentSortHeader(totalCount: paginator.totalCount, sort: $sort)
                     PaginatedContent(paginator: paginator, emptyTitle: "Комментариев пока нет") { comment in
-                        VStack(alignment: .leading, spacing: 8) {
+                        CommentThreadBlock(replyCount: comment.replyCount ?? 0, onOpenReplies: { openedThread = comment }) {
                             ProfileCommentRow(comment: comment, viewer: composer.viewer,
                                               onReply: { if !composer.isSending { composer.replyingTo = comment } },
                                               onVote: { value in Task { await vote(comment, value: value) } },
                                               isVoting: votingIDs.contains(comment.id), actionsEnabled: !composer.isSending,
                                               contextCategory: location.category, authorProfileID: authorProfileID)
-                            if let count = comment.replyCount, count > 0 {
-                                NavigationLink("Показать \(Plural.replies(count))") {
-                                    ProfileCommentDetailView(commentID: comment.threadRootID, category: location.category,
-                                                             preloaded: comment.threadRootID == comment.id ? comment : nil,
-                                                             fallbackLocation: location, viewer: composer.viewer,
-                                                             authorProfileID: authorProfileID)
-                                }
-                                .font(.ax(.subheadline)).padding(.leading, 62)
-                            }
                         }
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     }
                     ProfileSaveError(message: actionError)
                 }
             }
             .listStyle(.plain)
             .refreshable { await paginator?.reload() }
+            .navigationDestination(item: $openedThread) { comment in
+                ProfileCommentDetailView(commentID: comment.threadRootID, category: location.category,
+                                         preloaded: comment.threadRootID == comment.id ? comment : nil,
+                                         fallbackLocation: location, viewer: composer.viewer,
+                                         authorProfileID: authorProfileID)
+            }
             ProfileCommentComposer(draft: $composer.message, isSpoiler: $composer.isSpoiler, viewer: composer.viewer,
                                    replyingTo: composer.replyingTo?.profile?.login,
                                    isSending: composer.isSending,
@@ -497,6 +497,7 @@ struct ProfileCommentRow: View {
                     if let profile = comment.profile {
                         Button(profile.login ?? "Пользователь") { openedProfileID = profile.id }
                             .buttonStyle(.plain).font(.ax(.body, .medium)).lineLimit(1)
+                        if profile.isVerified == true { VerifiedMark(size: 18) }
                         CommentAuthorBadge(url: profile.badgeUrl, type: profile.badgeType, name: profile.badgeName)
                         if profile.isSponsor == true { Image(systemName: "crown.fill").foregroundStyle(Theme.sponsorGold) }
                     } else { Text("Пользователь").font(.ax(.body, .medium)) }

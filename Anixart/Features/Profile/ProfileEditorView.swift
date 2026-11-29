@@ -64,13 +64,16 @@ struct ProfileEditorView: View {
                         NavigationLink { ProfileSocialEditorView(profileID: profileID, account: account) } label: {
                             row("Социальные сети", "Укажите ссылки на свои страницы в соц. сетях")
                         }
-                        .editorCard(.middle)
-                        NavigationLink {
-                            ProfilePhotoEditorView(kind: .cover, profileID: profileID, account: account)
-                        } label: {
-                            row("Обложка", "Изображение в шапке профиля")
+                        .editorCard(preferences.channelId == nil ? .last : .middle)
+                        // Android shows no cover row until the account has a blog.
+                        if preferences.channelId != nil {
+                            NavigationLink {
+                                ProfilePhotoEditorView(kind: .cover, profileID: profileID, account: account)
+                            } label: {
+                                row("Обложка", "Изображение в шапке профиля")
+                            }
+                            .editorCard(.last)
                         }
-                        .editorCard(.last)
                     }
                     .disabled(!canEdit)
 
@@ -339,6 +342,13 @@ private struct ProfileInlineStatusField: View {
                     .onChange(of: draft) { _, value in
                         if !ProfileEditorRules.isValidStatus(value) { draft = ProfileEditorRules.limitedStatus(value) }
                     }
+                if !draft.isEmpty, !isSaving {
+                    Button { draft = ""; isFocused = true } label: {
+                        Image(systemName: "xmark").frame(width: 36, height: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .accessibilityLabel("Очистить статус")
+                }
                 if isSaving {
                     ProgressView()
                 } else if draft != initial {
@@ -350,9 +360,8 @@ private struct ProfileInlineStatusField: View {
                     .accessibilityLabel("Сохранить статус")
                 }
             }
-            if isFocused {
-                Text("\(draft.utf16.count) / \(ProfileEditorRules.statusLimit)").font(.ax(.caption)).foregroundStyle(.tertiary)
-            }
+            Text("\(draft.utf16.count)/\(ProfileEditorRules.statusLimit)").font(.ax(.caption)).foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             if let errorMessage { Text(errorMessage).font(.ax(.caption)).foregroundStyle(.red) }
         }
         .padding(.horizontal, 18).padding(.vertical, 14)

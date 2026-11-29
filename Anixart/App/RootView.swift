@@ -170,6 +170,8 @@ enum LaunchScreen: Equatable {
     case home
     case profile
     case feed
+    /// The first section with the settings popup open.
+    case settings
     case release(Int)
     /// `release` with no id: the smoke test does not know a live release id, so
     /// the app asks the server for one.
@@ -192,6 +194,7 @@ enum LaunchScreen: Equatable {
         switch value {
         case "profile": return .profile
         case "feed": return .feed
+        case "settings": return .settings
         // Retire the old diagnostic route without resurrecting a nonexistent tab.
         case "catalog": return .home
         case "release": return .randomRelease

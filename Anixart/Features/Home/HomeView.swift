@@ -60,6 +60,10 @@ struct HomeView: View {
             .popupSheet(isPresented: $isShowingDefaultTab) {
                 HomeDefaultTabSheet(preferences: preferences)
             }
+            .task {
+                // CI photographs the settings popup through this launch route.
+                if LaunchScreen.current == .settings { isShowingSettings = true }
+            }
             .task(id: env.session.viewerKey) {
                 if selection == nil { selection = preferences.defaultTab }
                 await env.session.refreshNotificationCount()

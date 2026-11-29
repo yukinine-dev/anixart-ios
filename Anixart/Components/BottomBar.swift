@@ -177,10 +177,14 @@ private struct TabRootMarker: ViewModifier {
 private struct TabRootProbe: UIViewControllerRepresentable {
     let report: TabRootReport?
 
-    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.report = report
+        return controller
+    }
+    // No UIKit writes here: changing a safe area from an update can cause the next one.
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.report = report
-        controller.makeRoom()
     }
 
     final class Controller: UIViewController {

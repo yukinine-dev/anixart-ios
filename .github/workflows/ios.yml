@@ -483,7 +483,7 @@ jobs:
           # live release id of its own. `player` resolves a real episode and
           # opens the built-in player on it, so the frame carries video rather
           # than a screen that merely rendered.
-          for screen in profile release player kodik; do
+          for screen in settings profile release player kodik; do
             xcrun simctl terminate "$UDID" app.anixart.client >/dev/null 2>&1 || true
             xcrun simctl launch "$UDID" app.anixart.client -anixart-screen "$screen" || continue
             case "$screen" in

@@ -209,9 +209,20 @@ struct ProfileCommentSortHeader: View {
                 Picker("Сортировка", selection: $sort) {
                     ForEach(ProfileCommentSort.allCases) { Text($0.title).tag($0) }
                 }
-            } label: { Label(sort.title, systemImage: "arrow.up.arrow.down") }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                    Text(sort.title).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                }
+                .font(.ax(.subheadline, .medium)).foregroundStyle(.primary)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(Color.primary.opacity(0.09), in: Capsule())
+            }
         }
         .font(.ax(.subheadline))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 }
 

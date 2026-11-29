@@ -40,7 +40,7 @@ extension View {
 /// the theme's own UIKit appearance.
 private struct PopupChrome: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) { controller.apply() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
 
     final class Controller: UIViewController {
         override func viewIsAppearing(_ animated: Bool) {

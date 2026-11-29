@@ -20,6 +20,7 @@ struct ProfileArticleView: View {
     @State private var actionError: String?
     @State private var barHidden = false
     @State private var showsAllComments = false
+    @State private var openedThread: ProfileComment?
 
     init(articleID: Int, preloaded: Article? = nil, viewer: ProfileViewerKey? = nil) {
         self.articleID = articleID
@@ -86,6 +87,12 @@ struct ProfileArticleView: View {
         }
         .navigationDestination(isPresented: $showsVoters) {
             if let viewer { ProfileVotersView(source: .article(articleID), viewer: viewer) }
+        }
+        .navigationDestination(item: $openedThread) { comment in
+            ProfileCommentDetailView(commentID: comment.threadRootID, category: .articles,
+                                     preloaded: comment.threadRootID == comment.id ? comment : nil,
+                                     fallbackLocation: .init(category: .articles, parentID: articleID),
+                                     viewer: viewer, authorProfileID: article.flatMap { authorID($0) })
         }
         .navigationDestination(isPresented: $showsAllComments) {
             ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: articleID), viewer: viewer,
@@ -189,24 +196,11 @@ struct ProfileArticleView: View {
                 Text("Ещё никто не оставлял комментарии. Будьте первыми!").font(.ax(.subheadline)).foregroundStyle(.secondary)
             } else {
                 ForEach(response.items) { comment in
-                    VStack(alignment: .leading, spacing: 0) {
+                    CommentThreadBlock(replyCount: comment.replyCount ?? 0, onOpenReplies: { openedThread = comment }) {
                         ProfileCommentRow(comment: comment, viewer: viewer, onReply: { if !composer.isSending { composer.replyingTo = comment } },
                                           onVote: { value in Task { await voteComment(comment, value) } },
                                           isVoting: votingComments.contains(comment.id), actionsEnabled: actionsEnabled && !composer.isSending,
                                           contextCategory: .articles, authorProfileID: authorID(article))
-                        if (comment.replyCount ?? 0) > 0 {
-                            NavigationLink {
-                                ProfileCommentDetailView(commentID: comment.threadRootID, category: .articles,
-                                                         preloaded: comment.threadRootID == comment.id ? comment : nil,
-                                                         fallbackLocation: .init(category: .articles, parentID: article.id),
-                                                         viewer: viewer, authorProfileID: authorID(article))
-                            } label: {
-                                Label("Показать \(Plural.replies(comment.replyCount ?? 0))", systemImage: "chevron.right")
-                                    .labelStyle(.trailingIcon).font(.ax(.subheadline, .medium)).foregroundStyle(.primary)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.top, 14).padding(.leading, 62)
-                        }
                     }
                 }
             }

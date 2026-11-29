@@ -10,48 +10,18 @@ struct ProfileHealthView: View {
     @State private var kind: ProfileEnforcementListView.Kind = .account
     @State private var lists: [ProfileEnforcementListView.Kind: Paginator<ProfileEnforcement>] = [:]
     @State private var showsHelp = false
+    @State private var opened: ProfileEnforcement?
 
     var body: some View {
-        List {
+        ScrollView {
             ProfileAccountNotice(account: account)
             if account != nil, env.session.accountKey == account, let health = resource.value {
-                Section {
-                    Button { showsHelp = true } label: {
-                        Label(health.banCount == 0 && env.session.profile?.isBanned != true && !isFuture(health.lastBanExpires)
-                              && !isFuture(health.blogSuspensionExpires) && !isFuture(health.blogMuteExpires)
-                              ? "Вы безупречны" : "История ограничений аккаунта", systemImage: "checkmark.shield")
-                            .font(.ax(.title3, .medium)).padding(.vertical, 12)
-                    }.buttonStyle(.plain)
-                    Button("Что это значит?") { showsHelp = true }
+                VStack(spacing: 20) {
+                    summary(health)
+                    history
+                    ProfileSaveError(message: resource.errorMessage)
                 }
-                Section("Ограничения") {
-                    restriction("Аккаунт", expires: health.lastBanExpires,
-                                isActive: env.session.profile?.isBanned == true || isFuture(health.lastBanExpires))
-                    restriction("Публикация в блоге", expires: health.blogSuspensionExpires, isActive: isFuture(health.blogSuspensionExpires))
-                    restriction("Видимость блога", expires: health.blogMuteExpires, isActive: isFuture(health.blogMuteExpires))
-                }
-                Section("История блокировок") {
-                    LabeledContent("Всего", value: Format.count(health.banCount))
-                    LabeledContent("За последние 3 месяца", value: Format.count(health.banFor3MonthCount))
-                    if let timestamp = health.lastBanTimestamp, timestamp > 0 {
-                        LabeledContent("Последняя блокировка", value: ProfileDate.text(timestamp))
-                    }
-                }
-                Section {
-                    Picker("История", selection: $kind) {
-                        Text("Аккаунт").tag(ProfileEnforcementListView.Kind.account)
-                        Text("Контент").tag(ProfileEnforcementListView.Kind.content)
-                    }.pickerStyle(.segmented)
-                    if let list = lists[kind] {
-                        PaginatedContent(paginator: list, emptyTitle: "Нет данных для отображения") { enforcement in
-                            NavigationLink {
-                                ProfileEnforcementDetailView(enforcementID: enforcement.id, preloaded: enforcement,
-                                                             account: account, channelID: channelID)
-                            } label: { ProfileEnforcementRow(enforcement: enforcement) }
-                        }
-                    }
-                }
-                ProfileSaveError(message: resource.errorMessage)
+                .padding()
             } else if account != nil, env.session.accountKey == account {
                 ProfileResourceState(resource: resource, title: "Не удалось загрузить здоровье аккаунта", retry: load)
             }
@@ -60,10 +30,20 @@ struct ProfileHealthView: View {
         .navigationTitle("Здоровье аккаунта")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showsHelp = true } label: { Image(systemName: "questionmark.circle") }
+                    .accessibilityLabel("Что это значит")
+            }
+        }
+        .navigationDestination(item: $opened) { enforcement in
+            ProfileEnforcementDetailView(enforcementID: enforcement.id, preloaded: enforcement,
+                                         account: account, channelID: channelID)
+        }
         .refreshable { await load(); await lists[kind]?.reload() }
         .task(id: kind) { if resource.value == nil { await load() }; await loadList() }
         .onChange(of: env.session.accountKey) { _, current in
-            if account != current { resource.reset(); lists = [:]; showsHelp = false }
+            if account != current { resource.reset(); lists = [:]; showsHelp = false; opened = nil }
         }
         .popupSheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "Здоровье аккаунта", paragraphs: [
@@ -73,17 +53,110 @@ struct ProfileHealthView: View {
         }
     }
 
+    /// The avatar, the verdict and the two counters.
+    private func summary(_ health: ProfileHealthStatusResponse) -> some View {
+        let isBanned = env.session.profile?.isBanned == true || isFuture(health.lastBanExpires)
+        let isLimited = isBanned || isFuture(health.blogSuspensionExpires) || isFuture(health.blogMuteExpires)
+        let bans = health.banCount ?? 0
+        return VStack(spacing: 14) {
+            Avatar(url: env.session.profile?.avatarURL, size: 104)
+            HStack(spacing: 10) {
+                Text(isLimited ? "Есть ограничения" : "Всё в порядке").font(.ax(.title2, .semibold))
+                Image(systemName: isLimited ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(isLimited ? Color.orange : Theme.listColor(.watching))
+                    .accessibilityHidden(true)
+            }
+            Text(bans == 0 ? "Банов не было — так держать" : "История блокировок — ниже")
+                .font(.ax(.subheadline)).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                counter(health.banCount, "Всего банов")
+                counter(health.banFor3MonthCount, "За 3 месяца")
+            }
+            // What the Android page keeps in the history, said at once while it lasts.
+            if isBanned { restriction("Аккаунт", expires: health.lastBanExpires) }
+            if isFuture(health.blogSuspensionExpires) { restriction("Публикация в блоге", expires: health.blogSuspensionExpires) }
+            if isFuture(health.blogMuteExpires) { restriction("Видимость блога", expires: health.blogMuteExpires) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func counter(_ value: Int?, _ caption: String) -> some View {
+        VStack(spacing: 4) {
+            Text(Format.count(value)).font(.ax(.title2, .semibold)).monospacedDigit()
+            Text(caption).font(.ax(.subheadline)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// «История модерации» with its two lists.
+    private var history: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("История модерации").font(.ax(.title3, .semibold))
+            HStack(spacing: 4) {
+                historyTab("Аккаунт", .account)
+                historyTab("Контент", .content)
+            }
+            .padding(4)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            if let list = lists[kind] {
+                if list.isEmpty {
+                    nothingHappened
+                } else {
+                    PaginatedContent(paginator: list, showsEmptyState: false) { enforcement in
+                        Button { opened = enforcement } label: {
+                            ProfileEnforcementRow(enforcement: enforcement)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func historyTab(_ title: String, _ value: ProfileEnforcementListView.Kind) -> some View {
+        Button { kind = value } label: {
+            Text(title).font(.ax(.subheadline, .medium))
+                .foregroundStyle(kind == value ? Color.primary : Color.secondary)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(kind == value ? Theme.accent.opacity(0.3) : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(kind == value ? .isSelected : [])
+    }
+
+    private var nothingHappened: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 46, height: 46).background(Theme.listColor(.watching), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Всё в порядке").font(.ax(.body, .semibold))
+                Text(kind == .account
+                     ? "Здесь появится информация об ограничениях вашего аккаунта в случае нарушения правил"
+                     : "Здесь появится история изменений или удалений ваших записей, комментариев и коллекций, если они нарушат правила")
+                    .font(.ax(.subheadline)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func isFuture(_ timestamp: Int?) -> Bool {
         (timestamp ?? 0) > Int(Date.now.timeIntervalSince1970)
     }
 
-    private func restriction(_ title: String, expires: Int?, isActive: Bool) -> some View {
+    private func restriction(_ title: String, expires: Int?) -> some View {
         HStack(alignment: .top) {
-            Image(systemName: isActive ? "exclamationmark.shield" : "checkmark.shield")
-                .foregroundStyle(isActive ? Color.orange : Theme.listColor(.watching))
-            ProfileEditorRow(title: title, subtitle: isActive
-                ? ((expires ?? 0) > 0 ? "Ограничено до \(ProfileDate.dateTime(expires))" : "Ограничено бессрочно")
-                : "Нет действующих ограничений")
+            Image(systemName: "exclamationmark.shield").foregroundStyle(Color.orange)
+            ProfileEditorRow(title: title, subtitle: (expires ?? 0) > 0
+                ? "Ограничено до \(ProfileDate.dateTime(expires))" : "Ограничено бессрочно")
         }
     }
 
