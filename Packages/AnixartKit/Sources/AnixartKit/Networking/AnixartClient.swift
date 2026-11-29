@@ -60,6 +60,14 @@ public actor AnixartClient {
 
     public var currentConfiguration: Configuration { configuration }
 
+    /// «Альтернативное соединение»: the viewer asks for the `mirror-` hosts whatever the
+    /// server says. Read for every request, so the switch works at once.
+    public static let alternativeConnectionKey = "network.alternativeConnection"
+
+    public static var prefersAlternativeConnection: Bool {
+        UserDefaults.standard.bool(forKey: alternativeConnectionKey)
+    }
+
     /// Adopts the hosts the server advertises through `config/urls`.
     public func apply(_ urls: ConfigUrlsResponse) {
         // An expired launch operation can reach this actor after its caller's
@@ -164,7 +172,7 @@ public actor AnixartClient {
         }
 
         var base = configuration.baseURL
-        if configuration.useMirrorHosts {
+        if configuration.useMirrorHosts || Self.prefersAlternativeConnection {
             base = AnixartURL.mirrored(base)
         }
 

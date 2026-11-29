@@ -64,7 +64,7 @@ struct SettingsView: View {
                              kind: .destination({ AnyView(DeviceDataSettingsView()) })),
             SettingsRowModel(icon: "waveform", title: "Вибро-отклик", subtitle: "Сила и события, которые откликаются",
                              kind: .destination({ AnyView(DeviceHapticsSettingsView()) })),
-            SettingsRowModel(icon: "ellipsis", title: "Дополнительно", subtitle: "Экономия ресурсов, веб-кэш",
+            SettingsRowModel(icon: "ellipsis", title: "Дополнительно", subtitle: "Экономия ресурсов, альтернативное соединение, веб-кэш",
                              kind: .destination({ AnyView(DeviceAdditionalSettingsView()) }))
         ]
     }

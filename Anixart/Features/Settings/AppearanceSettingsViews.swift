@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import AnixartKit
 
 /// One card of a settings page, part of a group with MD3 corners.
 struct SettingsPageCard<Content: View>: View {
@@ -391,6 +392,7 @@ private struct ThemePreview: View {
 @MainActor
 struct DeviceAdditionalSettingsView: View {
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
+    @AppStorage(AnixartClient.alternativeConnectionKey) private var alternativeConnection = false
     @State private var confirmsClear = false
     @State private var isCleared = false
 
@@ -401,6 +403,11 @@ struct DeviceAdditionalSettingsView: View {
                     SettingsSwitchRow(title: "Режим экономии ресурсов",
                                       detail: "Приостанавливает анимацию витрины и анимированных аватаров. Системное уменьшение движения тоже учитывается.",
                                       isOn: $resourceSaving)
+                }
+                SettingsPageCard(position: .middle) {
+                    SettingsSwitchRow(title: "Альтернативное соединение",
+                                      detail: "Активируйте только по рекомендации службы поддержки. Может как помочь, так и нарушить работу приложения.",
+                                      isOn: $alternativeConnection)
                 }
                 SettingsPageCard(position: .last) {
                     Button { confirmsClear = true } label: {
