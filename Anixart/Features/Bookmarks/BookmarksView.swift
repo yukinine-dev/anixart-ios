@@ -289,7 +289,7 @@ struct SignInPromptView: View {
                 Text("Войдите или создайте профиль, чтобы открыть для себя весь функционал приложения!")
                     .font(.ax(.body)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button { env.session.promptSignIn() } label: {
+                Button { env.session.promptSignIn(direct: true) } label: {
                     Text("Авторизация").font(.ax(.headline)).foregroundStyle(Theme.popupBackground)
                         .padding(.horizontal, 36).frame(minHeight: 48)
                         .background(Color.primary.opacity(0.9), in: Capsule())

@@ -57,9 +57,7 @@ struct CustomFilterTabView: View {
     private var emptyState: some View {
         VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 44))
-                .foregroundStyle(.tertiary)
+            StickerView(name: "sticker_6", size: 200)
             Text("Это ваша вкладка")
                 .font(.ax(.headline))
             Text("Настройте её под себя и укажите,\nчто хотели бы здесь видеть")

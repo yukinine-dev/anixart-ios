@@ -44,7 +44,7 @@ struct SettingsView: View {
         guard env.session.profile == nil else { return [] }
         return [
             SettingsRowModel(icon: "person.crop.circle", title: "Войти", subtitle: "Списки, закладки и комментарии",
-                             kind: .action { dismiss(); env.session.promptSignIn() })
+                             kind: .action { dismiss(); env.session.promptSignIn(direct: true) })
         ]
     }
 

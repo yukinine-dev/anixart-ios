@@ -28,6 +28,8 @@ final class SessionController {
     /// Drives the sign-in sheet owned by `RootView`. Any screen that reaches an
     /// authenticated endpoint sets this instead of presenting its own copy.
     var isPresentingAuth = false
+    /// Set when a guest tried to do something: the «Еще не с нами?!» window comes first.
+    var asksBeforeSignIn = false
 
     private let client: AnixartClient
     private let tokenStore: any TokenStore
@@ -246,8 +248,10 @@ final class SessionController {
         }
     }
 
-    /// Asks the root view to present sign-in.
-    func promptSignIn() {
+    /// Asks the root view to present sign-in, after the «Еще не с нами?!» window unless
+    /// the viewer already asked to sign in.
+    func promptSignIn(direct: Bool = false) {
+        asksBeforeSignIn = !direct
         isPresentingAuth = true
     }
 

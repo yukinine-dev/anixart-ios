@@ -53,61 +53,22 @@ private struct ReleaseAccessGate: ViewModifier {
             }
         }
         .task(id: needsConfirmation) { showsConfirmation = needsConfirmation }
-        .popupSheet(isPresented: $showsConfirmation) {
-            ScrollView {
-                VStack(spacing: 20) {
-                    ReleaseAdultWarningArtwork()
-                    Text("Возрастное ограничение").font(.ax(.title2, .semibold))
-                    Text("Для просмотра подтвердите, что Вам уже исполнилось 18 лет")
-                        .font(.ax(.body))
-                        .multilineTextAlignment(.center)
-                    Button("Да, мне есть 18") {
-                        acknowledged = true
-                        showsConfirmation = false
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Text("После подтверждения это сообщение больше не будет показываться до выхода из аккаунта.")
-                        .font(.ax(.caption)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button("Назад", role: .cancel) {
-                        showsConfirmation = false
-                        dismiss()
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(28)
-            }
-            .presentationDetents([.large])
+        .fullScreenCover(isPresented: $showsConfirmation) {
+            StickerDialog(
+                sticker: "sticker_4", title: "Возрастное ограничение",
+                message: "Для просмотра подтвердите, что Вам уже исполнилось 18 лет",
+                footnote: "После подтверждения это сообщение больше не будет показываться до выхода из аккаунта.",
+                secondaryTitle: "Назад", primaryTitle: "Да, мне есть 18",
+                onSecondary: {
+                    showsConfirmation = false
+                    dismiss()
+                },
+                onPrimary: {
+                    acknowledged = true
+                    showsConfirmation = false
+                })
             .interactiveDismissDisabled()
         }
-    }
-}
-
-/// Original include_adult_waring artwork: authored three-second Lottie loop,
-/// not a replacement GIF. The shared renderer pauses when motion is disallowed.
-@MainActor
-private struct ReleaseAdultWarningArtwork: View {
-    private static let animation = LottieAnimation.named("sticker_4")
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
-    @State private var isVisible = false
-
-    var body: some View {
-        Group {
-            if let animation = Self.animation {
-                ProfileBadgeLottieView(animation: animation, isAnimating: ProfileBadgePlayback.allowsAnimation(
-                    isVisible: isVisible, isActive: scenePhase == .active,
-                    reduceMotion: reduceMotion, resourceSaving: resourceSaving
-                ))
-            } else {
-                Text("18+").font(.ax(.largeTitle, .bold))
-            }
-        }
-        .frame(height: 180)
-        .accessibilityHidden(true)
-        .onAppear { isVisible = true }
-        .onDisappear { isVisible = false }
     }
 }
 

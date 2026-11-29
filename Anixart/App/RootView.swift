@@ -79,7 +79,7 @@ struct RootView: View {
         // The only way the sign-in page is shown. Two presentations of it (a cover and a
         // sheet) could close at once and leave the screen black.
         .fullScreenCover(isPresented: showsAuth) {
-            AuthView().anixartAppearance()
+            SignInFlowView()
         }
         .onChange(of: env.session.isSignedIn) { _, signedIn in
             if signedIn { welcomeShown = true; return }
@@ -107,6 +107,7 @@ struct RootView: View {
         }, set: { isShown in
             guard !isShown else { return }
             env.session.isPresentingAuth = false
+            env.session.asksBeforeSignIn = false
             welcomeShown = true
         })
     }
