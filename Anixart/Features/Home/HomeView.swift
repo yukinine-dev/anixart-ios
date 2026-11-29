@@ -139,12 +139,12 @@ struct HomeView: View {
         }
     }
 
-    /// Brings the selected tab into view. The first few tabs sit within the first screen of
-    /// the strip, so it stays at the start and «Моя вкладка» is always fully visible next
-    /// to the settings button; only tabs further along are scrolled in.
+    /// Brings the chosen tab into view. Only the first two keep the strip at its start:
+    /// from the third on, going back to the start hid the very tab that was tapped
+    /// («Последнее» on a narrow screen).
     private func reveal(_ tab: HomeTab, with proxy: ScrollViewProxy) {
         let index = HomeTab.allCases.firstIndex(of: tab) ?? 0
-        if index <= 3 {
+        if index <= 1 {
             proxy.scrollTo(HomeTab.allCases[0], anchor: .leading)
         } else if index == HomeTab.allCases.count - 1 {
             proxy.scrollTo(tab, anchor: .trailing)
