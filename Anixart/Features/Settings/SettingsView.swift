@@ -52,8 +52,6 @@ struct SettingsView: View {
         [
             SettingsRowModel(icon: "bell.fill", title: "Уведомления", subtitle: "Новые серии и релизы, записи, комментарии",
                              kind: .destination({ AnyView(ProfileNotificationPreferencesView(account: env.session.accountKey)) })),
-            SettingsRowModel(icon: "tray.fill", title: "Все уведомления", subtitle: "Список полученных уведомлений",
-                             kind: .destination({ AnyView(NotificationsView()) })),
             SettingsRowModel(icon: "play.fill", title: "Воспроизведение", subtitle: "Видеоплеер, качество, автовоспроизведение",
                              kind: .destination({ AnyView(DevicePlaybackSettingsView()) })),
             SettingsRowModel(icon: "arrow.down.to.line", title: "Загрузки", subtitle: "Качество, сеть, скачанные серии",
@@ -94,6 +92,9 @@ struct SettingsView: View {
     // a real device -- four runs in a simulator saw nothing at all.
     private var diagnosticsRows: [SettingsRowModel] {
         [
+            SettingsRowModel(icon: "doc.text.magnifyingglass", title: "Журнал диагностики",
+                             subtitle: "Отправить, если был чёрный экран",
+                             kind: .destination({ AnyView(ScreenLogView()) })),
             SettingsRowModel(icon: "stethoscope", title: "Проверить Kodik", subtitle: "Что отдаёт страница плеера на этом устройстве",
                              kind: .destination({ AnyView(KodikDiagnosticsView()) })),
             SettingsRowModel(icon: "arrow.left.arrow.right", title: "Совместимость запросов", subtitle: "Переключатели для поиска причины отказов сервера",
@@ -133,6 +134,31 @@ struct SettingsView: View {
             }
         }
         .anixartAppearance()
-        .anixartColorScheme()
+        .onAppear { ScreenDiagnostics.shared.snapshot("settings opened") }
+    }
+}
+
+/// The black-screen log: what it holds and the button that shares it.
+@MainActor
+private struct ScreenLogView: View {
+    private let url = ScreenDiagnostics.shared.fileURL
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Если был чёрный экран, перезапустите приложение и отправьте этот файл. В нём только названия экранов, их размеры и отметки о зависаниях: ни ника, ни токена.")
+                    .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    ShareLink(item: url) { Label("Отправить журнал", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(.borderedProminent)
+                    Text(String(((try? String(contentsOf: url, encoding: .utf8)) ?? "").suffix(4_000)))
+                        .font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                } else {
+                    Text("Журнал пока пуст.").font(.ax(.subheadline))
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("Журнал диагностики").navigationBarTitleDisplayMode(.inline)
     }
 }

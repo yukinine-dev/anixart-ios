@@ -20,6 +20,7 @@ struct AuthView: View {
     @State private var showsPassword = false
     @State private var repeatedPassword = ""
     @State private var showsTelegram = false
+    @State private var telegramToken: String?
     @State private var login = ""
     @State private var email = ""
     @State private var password = ""
@@ -43,19 +44,22 @@ struct AuthView: View {
                 else { restorePage }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if showsForm {
+                if showsForm {
+                    ToolbarItem(placement: .cancellationAction) {
                         Button { showsForm = false; resetFlow() } label: { Label("Назад", systemImage: "chevron.left") }
                             .disabled(isBusy)
-                    } else {
-                        Button("Закрыть") { dismiss() }
                     }
                 }
             }
         }
         .interactiveDismissDisabled(isBusy)
-        .popupSheet(isPresented: $showsTelegram) {
-            TelegramLoginView { token in Task { await signInWithTelegram(token) } }
+        .popupSheet(isPresented: $showsTelegram, onDismiss: {
+            // Signing in closes this page too; closing both at once left a black screen.
+            guard let token = telegramToken else { return }
+            telegramToken = nil
+            Task { await signInWithTelegram(token) }
+        }) {
+            TelegramLoginView { token in telegramToken = token }
         }
     }
 

@@ -206,10 +206,19 @@ private struct AppColorSchemeModifier: ViewModifier {
     /// Ticks once a minute so a schedule switches on time without a relaunch.
     @State private var now = Date()
 
+    private var style: UIUserInterfaceStyle {
+        let chosen = AppVisualTheme.stored(theme).colorScheme(
+            normal: (AppColorSchemePreference(rawValue: preference) ?? .system).colorScheme(lowPower: lowPower, now: now))
+        switch chosen {
+        case .light?: return .light
+        case .dark?: return .dark
+        default: return .unspecified
+        }
+    }
+
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(AppVisualTheme.stored(theme).colorScheme(
-                normal: (AppColorSchemePreference(rawValue: preference) ?? .system).colorScheme(lowPower: lowPower, now: now)))
+            .background(WindowStyleApplier(style: style).frame(width: 0, height: 0))
             .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled

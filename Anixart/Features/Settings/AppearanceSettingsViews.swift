@@ -83,7 +83,8 @@ struct DarkThemeSettingsView: View {
                 SettingsPageCard {
                     SettingsSwitchRow(title: "Глубокий чёрный",
                                       detail: "Чёрный фон в тёмной теме: меньше расход на OLED-экране.",
-                                      isOn: $deepBlack)
+                                      isOn: Binding(get: { deepBlack },
+                                                    set: { value in ThemeTransition.perform { deepBlack = value } }))
                 }
             }
             .padding()
@@ -93,7 +94,7 @@ struct DarkThemeSettingsView: View {
 
     private func row(_ option: AppColorSchemePreference) -> some View {
         let isSelected = colorScheme == option.rawValue
-        return Button { colorScheme = option.rawValue } label: {
+        return Button { ThemeTransition.perform { colorScheme = option.rawValue } } label: {
             HStack(spacing: 14) {
                 Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 22))
@@ -247,7 +248,7 @@ struct DeviceAppearanceSettingsView: View {
                 let isSelected = AppVisualTheme.stored(visualTheme) == theme
                 let palette = AppThemePalette.make(theme: theme, accent: AppAccentChoice.stored(accent),
                                                    dark: scheme == .dark, deepBlack: deepBlack)
-                Button { visualTheme = theme.rawValue } label: {
+                Button { ThemeTransition.perform { visualTheme = theme.rawValue } } label: {
                     VStack(spacing: 8) {
                         ThemePreview(palette: palette, isSelected: isSelected)
                         Text(theme.shortTitle).font(.ax(.footnote, isSelected ? .semibold : .regular))
@@ -273,7 +274,7 @@ struct DeviceAppearanceSettingsView: View {
             }
             HStack(spacing: 0) {
                 ForEach(AppAccentChoice.allCases) { choice in
-                    Button { accent = choice.rawValue } label: {
+                    Button { ThemeTransition.perform { accent = choice.rawValue } } label: {
                         Circle().fill(choice.seed.color)
                             .frame(width: 32, height: 32)
                             .overlay {

@@ -6,7 +6,8 @@ struct FeedView: View {
     var searchRequest = 0
     @Environment(AppEnvironment.self) private var env
     @State private var model: FeedViewModel?
-    @State private var selection: FeedTab = .fresh
+    /// The feed opens on «Моя лента», as on Android.
+    @State private var selection: FeedTab = .my
     @State private var headerHidden = false
     /// A type-erased path: a path of feed routes only would silently ignore the other
     /// links of the pages opened from here, comments among them.
@@ -29,7 +30,7 @@ struct FeedView: View {
                 Group {
                     if let model, model.hasCurrentViewer {
                         if model.viewer.account == nil {
-                            SignInPromptView(message: "Войдите, чтобы читать свою ленту и свежие записи. Поиск записей, блогов и каналов доступен без входа.")
+                            SignInPromptView()
                         } else {
                             content(model)
                         }
@@ -188,8 +189,7 @@ struct FeedView: View {
             if model.subscriptionCount.value?.subscriptionCount == 0, model.subscriptionCount.errorMessage == nil,
                model.subscriptions.paginator.items.isEmpty {
                 VStack(spacing: 12) {
-                    Image(systemName: "person.2.slash").font(.system(size: 64)).foregroundStyle(.tertiary)
-                        .padding(.bottom, 8)
+                    StickerView(name: "sticker_7", size: 170)
                     Text("Ой, а подписок-то нет!").font(.ax(.title3, .semibold))
                     Text("Но ничего страшного, Вы можете подписаться на популярные каналы из списка ниже")
                         .font(.ax(.title3)).foregroundStyle(.secondary).multilineTextAlignment(.center)

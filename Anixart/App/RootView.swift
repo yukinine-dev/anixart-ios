@@ -15,9 +15,10 @@ struct RootView: View {
     /// Sections whose first page is covered by a pushed one.
     @State private var coveredRoots: Set<Tab> = []
     @State private var isKeyboardShown = false
-    /// The start page with sign-in and registration, shown once after installing.
+    /// False after installing and after signing out: the start page then stays until
+    /// «Пропустить» or a sign-in.
     @AppStorage("onboarding.welcomeShown") private var welcomeShown = false
-    @State private var showsWelcome = false
+    @Environment(\.scenePhase) private var scenePhase
 
     enum Tab: Hashable, CaseIterable {
         // Four root sections (the beta moved Профиль behind the avatar); search and catalogue
@@ -75,24 +76,39 @@ struct RootView: View {
             }
         }
         .environment(\.returnToHome, homeAction)
-        .onAppear {
-            // Launch routes are for the CI screenshots and must open their screen.
-            if !welcomeShown, LaunchScreen.current == .home, !env.session.isSignedIn { showsWelcome = true }
+        // The only way the sign-in page is shown. Two presentations of it (a cover and a
+        // sheet) could close at once and leave the screen black.
+        .fullScreenCover(isPresented: showsAuth) {
+            AuthView().anixartAppearance()
         }
-        .fullScreenCover(isPresented: $showsWelcome, onDismiss: { welcomeShown = true }) {
-            AuthView().anixartAppearance().anixartColorScheme()
+        .onChange(of: env.session.isSignedIn) { _, signedIn in
+            if signedIn { welcomeShown = true; return }
+            // After signing out, once the pages under it have finished closing.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                if !env.session.isSignedIn { welcomeShown = false }
+            }
         }
-        .onChange(of: env.session.isSignedIn) { _, signedIn in if signedIn { showsWelcome = false } }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            ScreenDiagnostics.shared.setActive(phase == .active)
+            if phase == .active { ScreenDiagnostics.shared.snapshot("app became active", after: 2) }
+        }
         .anixartAppearance()
         .anixartColorScheme()
-        // Most of Anixart works signed out, so any screen that needs a session asks
-        // for the sheet through the session object rather than owning it.
-        .popupSheet(isPresented: Binding(
-            get: { env.session.isPresentingAuth },
-            set: { env.session.isPresentingAuth = $0 }
-        )) {
-            AuthView()
-        }
+    }
+
+    /// Any screen that needs a session asks through the session object; the start page
+    /// asks by itself. Launch routes are for the CI screenshots and must open their
+    /// screen.
+    private var showsAuth: Binding<Bool> {
+        Binding(get: {
+            env.session.isPresentingAuth
+                || (!welcomeShown && !env.session.isSignedIn && LaunchScreen.current == .home)
+        }, set: { isShown in
+            guard !isShown else { return }
+            env.session.isPresentingAuth = false
+            welcomeShown = true
+        })
     }
 
     /// All sections share one place; the bar below them is the app's own.

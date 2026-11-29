@@ -144,7 +144,7 @@ struct FeedChannelListView: View {
     var body: some View {
         Group {
             if viewer != env.session.viewerKey { ProfileViewerNotice(viewer: viewer) }
-            else if kind.requiresAccount, viewer.account == nil { SignInPromptView(message: "Подписки и управляемые каналы привязаны к аккаунту.") }
+            else if kind.requiresAccount, viewer.account == nil { SignInPromptView() }
             else if let model { FeedChannelListContent(model: model, actions: actions) }
             else { ProgressView() }
         }

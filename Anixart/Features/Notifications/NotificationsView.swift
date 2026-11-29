@@ -13,7 +13,7 @@ struct NotificationsView: View {
             ProfileViewerNotice(viewer: model.viewer)
             if !env.session.isSignedIn {
                 if env.session.state == .loading { ProgressView().frame(maxWidth: .infinity) }
-                else { SignInPromptView(message: "Войдите, чтобы просматривать уведомления.") }
+                else { SignInPromptView() }
             }
             if model.viewer == env.session.viewerKey, let paginator = model.paginator {
                 PaginatedContent(

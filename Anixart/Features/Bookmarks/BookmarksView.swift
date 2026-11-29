@@ -73,9 +73,7 @@ struct BookmarksView: View {
                     if env.session.isSignedIn {
                         signedInContent
                     } else {
-                        SignInPromptView(
-                            message: "Закладки, история и избранное привязаны к аккаунту."
-                        )
+                        SignInPromptView()
                     }
                 }
             }
@@ -276,76 +274,31 @@ struct BookmarkReleaseList: View {
 
 }
 
-/// Prompt shown instead of content when a screen needs a session.
+/// Shown instead of content that needs a session, as the Android guest pages: the
+/// sticker, «Еще не с нами?!» and «Авторизация».
 @MainActor
 struct SignInPromptView: View {
     @Environment(AppEnvironment.self) private var env
-    let message: String
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "person.crop.circle.badge.questionmark")
-                .font(.system(size: 42))
-                .foregroundStyle(.tertiary)
-            Text("Нужен аккаунт").font(.ax(.headline))
-            Text(message)
-                .font(.ax(.subheadline))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Войти") { env.session.promptSignIn() }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Android groups the eight sort orders into four fields, each with a direction.
-enum BookmarkSortField: CaseIterable, Identifiable {
-    case added, year, alphabet, rating
-    var id: Self { self }
-
-    init(_ sort: BookmarkSort) {
-        switch sort {
-        case .addedDescending, .addedAscending: self = .added
-        case .releaseDateDescending, .releaseDateAscending: self = .year
-        case .titleDescending, .titleAscending: self = .alphabet
-        case .ratingDescending, .ratingAscending: self = .rating
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .added: return "По добавлению"
-        case .year: return "По году"
-        case .alphabet: return "По алфавиту"
-        case .rating: return "По рейтингу"
-        }
-    }
-
-    var options: [BookmarkSort] {
-        switch self {
-        case .added: return [.addedDescending, .addedAscending]
-        case .year: return [.releaseDateDescending, .releaseDateAscending]
-        case .alphabet: return [.titleDescending, .titleAscending]
-        case .rating: return [.ratingDescending, .ratingAscending]
-        }
-    }
-}
-
-extension BookmarkSort {
-    /// The direction alone, once the field is named by the submenu.
-    var directionTitle: String {
-        switch self {
-        case .addedDescending: return "Сначала новые"
-        case .addedAscending: return "Сначала старые"
-        case .releaseDateDescending: return "Сначала новые"
-        case .releaseDateAscending: return "Сначала старые"
-        case .titleDescending: return "А–Я"
-        case .titleAscending: return "Я–А"
-        case .ratingDescending: return "Сначала высокий"
-        case .ratingAscending: return "Сначала низкий"
+        ScrollView {
+            VStack(spacing: 14) {
+                StickerView(name: "sticker_2", size: 220)
+                Text("Еще не с нами?!").font(.ax(.title2, .semibold))
+                Text("Войдите или создайте профиль, чтобы открыть для себя весь функционал приложения!")
+                    .font(.ax(.body)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button { env.session.promptSignIn() } label: {
+                    Text("Авторизация").font(.ax(.headline)).foregroundStyle(Theme.popupBackground)
+                        .padding(.horizontal, 36).frame(minHeight: 48)
+                        .background(Color.primary.opacity(0.9), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 6)
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height }
         }
     }
 }

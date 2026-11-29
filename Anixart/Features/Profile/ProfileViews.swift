@@ -26,7 +26,7 @@ struct OwnProfileContent: View {
             } else if env.session.state == .loading {
                 ProgressView()
             } else {
-                SignInPromptView(message: "Войдите, чтобы вести списки, оценивать и комментировать.")
+                SignInPromptView()
                     .navigationTitle("Профиль")
             }
         }

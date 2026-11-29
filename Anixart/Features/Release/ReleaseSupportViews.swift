@@ -119,7 +119,7 @@ struct AddToCollectionSheet: View {
                     ProfileViewerNotice(viewer: viewer)
                 } else if let model {
                     if !model.isSignedIn {
-                        SignInPromptView(message: "Войдите, чтобы собирать коллекции.")
+                        SignInPromptView()
                     } else {
                         List {
                             if let paginator = model.paginator {
