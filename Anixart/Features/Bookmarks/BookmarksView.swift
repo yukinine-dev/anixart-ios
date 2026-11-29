@@ -131,7 +131,8 @@ struct BookmarksView: View {
                             .accessibilityAddTraits(tab == candidate ? [.isSelected] : [])
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 28)
                 }
                 .onAppear { proxy.scrollTo(tab, anchor: .center) }
                 .onChange(of: tab) { _, selected in

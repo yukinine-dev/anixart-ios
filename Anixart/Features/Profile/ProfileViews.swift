@@ -164,21 +164,29 @@ struct ProfileView: View {
                 .disabled(!hasCurrentViewer)
             }
         }
-        // «Написать» moves to the top bar once its button has scrolled away.
-        .toolbar {
+        // «Написать» floats above the bottom bar once the page has been scrolled, as the
+        // Android button does; its colour is the one measured there.
+        .overlay(alignment: .bottomTrailing) {
             if ownsProfile, !pageTopShown, profile != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { writeRequest += 1 } label: {
-                        Text("Написать")
-                            .font(.ax(.subheadline, .semibold)).foregroundStyle(.white)
-                            .fixedSize()
-                            .padding(.horizontal, 14).frame(height: 36)
-                            .background(.black.opacity(0.55), in: Capsule())
+                Button { writeRequest += 1 } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "pencil").font(.system(size: 18, weight: .semibold))
+                        Text("Написать").font(.ax(.body, .semibold))
                     }
-                    .accessibilityLabel("Написать запись")
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 24).frame(height: 56)
+                    .background(Color(red: 73 / 255, green: 68 / 255, blue: 88 / 255),
+                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
                 }
+                .buttonStyle(.plain)
+                .padding(.trailing, 16)
+                .padding(.bottom, 10)
+                .transition(.scale.combined(with: .opacity))
+                .accessibilityLabel("Написать запись")
             }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: pageTopShown)
         // The header colours run under the bar, which stays clear and untitled as on Android.
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle("")
@@ -540,7 +548,7 @@ struct ProfileView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onChange(of: section) { _, value in if value == section { sectionMotion.complete(value) } }
                 ScrollViewReader { reader in
-                    ScrollView(.horizontal, showsIndicators: false) { chipRow }
+                    ScrollView(.horizontal, showsIndicators: false) { chipRow.padding(.trailing, 36) }
                         .onAppear { reader.scrollTo(section.id, anchor: .center) }
                         .onChange(of: section) { _, value in
                             guard value == section else { return }

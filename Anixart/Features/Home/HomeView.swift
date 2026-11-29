@@ -112,7 +112,8 @@ struct HomeView: View {
                         }
                     }
                     .padding(.leading, 6)
-                    .padding(.trailing, 8)
+                    // Room past the last tab, or the rounded end of the strip covers it.
+                    .padding(.trailing, 22)
                     .padding(.vertical, 4)
                 }
                 .clipped()
@@ -145,6 +146,8 @@ struct HomeView: View {
         let index = HomeTab.allCases.firstIndex(of: tab) ?? 0
         if index <= 3 {
             proxy.scrollTo(HomeTab.allCases[0], anchor: .leading)
+        } else if index == HomeTab.allCases.count - 1 {
+            proxy.scrollTo(tab, anchor: .trailing)
         } else {
             proxy.scrollTo(tab, anchor: .center)
         }

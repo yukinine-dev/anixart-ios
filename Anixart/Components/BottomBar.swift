@@ -24,7 +24,7 @@ struct BottomBar: View {
 
     var body: some View {
         glassGroup {
-          HStack(spacing: 10) {
+          HStack(spacing: 16) {
             HStack(spacing: 2) {
                 ForEach(RootView.Tab.allCases, id: \.self) { tab in
                     button(tab)
@@ -39,8 +39,6 @@ struct BottomBar: View {
                 }
             }
             .barGlass(in: Capsule())
-            .scaleEffect(dragged == nil ? 1 : 1.04)
-            .animation(.snappy(duration: 0.3, extraBounce: 0.12), value: dragged)
             .highPriorityGesture(slide)
             .sensoryFeedback(.selection, trigger: dragged) { _, new in new != nil }
 
@@ -69,7 +67,8 @@ struct BottomBar: View {
     @ViewBuilder
     private func glassGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 8) { content() }
+            // Closer than this the glass pieces would flow into each other.
+            GlassEffectContainer(spacing: 2) { content() }
         } else {
             content()
         }
