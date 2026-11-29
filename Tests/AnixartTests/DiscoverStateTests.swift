@@ -23,7 +23,7 @@ final class DiscoverStateTests: XCTestCase {
     func testGuestDiscoverNeverFetchesPersonalBlocksAndDeduplicatesVisibleContent() async {
         let rig = ProfileTestRig()
         await rig.session.restore()
-        rig.api.enqueue("/discover/interesting", json: #"{"code":0,"content":[{"id":1},{"id":1},{"id":2,"isHidden":true}]}"#)
+        rig.api.enqueue("/discover/interesting", json: #"{"code":0,"content":[{"id":1},{"id":1},{"id":2,"is_hidden":true}]}"#)
         rig.api.enqueue("/discover/discussing", json: page([3, 3]))
         rig.api.enqueue("/discover/comments", json: page([4, 4]))
         let model = DiscoverViewModel(session: rig.session)
