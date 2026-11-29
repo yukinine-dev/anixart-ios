@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AnixartKit
 
 /// Sign-in and registration.
@@ -17,6 +18,8 @@ struct AuthView: View {
     @State private var unavailableService: String?
     @State private var isRegisterHub = false
     @State private var showsPassword = false
+    @State private var repeatedPassword = ""
+    @State private var showsTelegram = false
     @State private var login = ""
     @State private var email = ""
     @State private var password = ""
@@ -34,8 +37,10 @@ struct AuthView: View {
         NavigationStack {
             Group {
                 if !showsForm { landing }
-                else if mode == .signIn, pendingHash == nil { signInPage }
-                else { form }
+                else if pendingHash != nil { form }
+                else if mode == .signIn { signInPage }
+                else if mode == .signUp { signUpPage }
+                else { restorePage }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -49,6 +54,27 @@ struct AuthView: View {
             }
         }
         .interactiveDismissDisabled(isBusy)
+        .popupSheet(isPresented: $showsTelegram) {
+            TelegramLoginView { token in Task { await signInWithTelegram(token) } }
+        }
+    }
+
+    private func signInWithTelegram(_ token: String) async {
+        isBusy = true
+        errorMessage = nil
+        unavailableService = nil
+        defer { isBusy = false }
+        do {
+            try await env.session.signInWithTelegram(idToken: token)
+            dismiss()
+        } catch {
+            // 3 is `NOT_REGISTERED` of the Android `TelegramResponse`.
+            if let apiError = error as? AnixartError, case .api(let code, _) = apiError, code == 3 {
+                errorMessage = "К этому Telegram не привязан профиль Anixart. Регистрация через Telegram пока не работает: создайте профиль по почте."
+            } else {
+                errorMessage = Paginator<Release>.message(for: error)
+            }
+        }
     }
 
     /// The Android start page and its registration twin: the logo, the services, mail,
@@ -64,14 +90,21 @@ struct AuthView: View {
                 Text(isRegisterHub ? "Регистрация с помощью" : "Войти с помощью")
                     .font(.ax(.subheadline)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                serviceButton("Яндекс", mark: "Я")
+                serviceButton("Яндекс", icon: "SocialYandex")
                 serviceButton("ВКонтакте", icon: "SocialVK")
-                serviceButton("Telegram", icon: "SocialTelegram")
-                serviceButton("Google", mark: "G")
+                Button { unavailableService = nil; errorMessage = nil; showsTelegram = true } label: {
+                    pill { Image("SocialTelegram").resizable().scaledToFit() } title: { Text("Telegram") }
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                serviceButton("Google", icon: "SocialGoogle")
                 Button { open(isRegisterHub ? .signUp : .signIn) } label: {
                     pill { Image(systemName: "envelope") } title: { Text(isRegisterHub ? "Почта" : "Почта или никнейм") }
                 }
                 .buttonStyle(.plain)
+                if let errorMessage {
+                    Text(errorMessage).font(.ax(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)
+                }
                 if let unavailableService {
                     Text("Вход через \(unavailableService) в этом клиенте пока не работает. Используйте почту.")
                         .font(.ax(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -79,7 +112,7 @@ struct AuthView: View {
 
                 HStack(spacing: 6) {
                     Text(isRegisterHub ? "Уже есть профиль?" : "Нет профиля?").foregroundStyle(.secondary)
-                    Button(isRegisterHub ? "Войти" : "Регистрация") { isRegisterHub.toggle(); unavailableService = nil }
+                    Button(isRegisterHub ? "Войти" : "Регистрация") { isRegisterHub.toggle(); unavailableService = nil; errorMessage = nil }
                         .fontWeight(.semibold).foregroundStyle(.primary)
                 }
                 .font(.ax(.subheadline))
@@ -119,11 +152,10 @@ struct AuthView: View {
 
     /// A service the original signs in with. None of them is connected here yet, and
     /// each button says so.
-    private func serviceButton(_ title: String, icon: String? = nil, mark: String = "") -> some View {
+    private func serviceButton(_ title: String, icon: String) -> some View {
         Button { unavailableService = title } label: {
             pill {
-                if let icon { Image(icon).resizable().scaledToFit() }
-                else { Text(mark).font(.system(size: 19, weight: .bold)) }
+                Image(icon).resizable().scaledToFit()
             } title: {
                 VStack(spacing: 1) {
                     Text(title)
@@ -134,8 +166,47 @@ struct AuthView: View {
         .buttonStyle(.plain)
     }
 
-    /// «С возвращением»: the two fields, restore, registration and the white button.
+    /// «С возвращением».
     private var signInPage: some View {
+        mailPage("С возвращением", "Войдите, чтобы продолжить", button: "Войти") {
+            plainField("Почта или никнейм", text: $login, content: .username)
+            passwordField("Пароль", text: $password, content: .password)
+            linkRow("Забыли пароль?", "Восстановить") { open(.restore) }
+            linkRow("Нет профиля?", "Регистрация") { open(.signUp) }
+        }
+    }
+
+    /// «Создать профиль».
+    private var signUpPage: some View {
+        mailPage("Создать профиль", "Это займёт меньше минуты", button: "Создать профиль") {
+            plainField("Никнейм", text: $login, content: .username)
+            plainField("Email", text: $email, content: .emailAddress, keyboard: .emailAddress)
+            passwordField("Пароль", text: $password, content: .newPassword)
+            passwordField("Повторите пароль", text: $repeatedPassword, content: .newPassword)
+            mismatchNote
+            linkRow("Уже есть профиль?", "Войти") { open(.signIn) }
+        }
+    }
+
+    /// «Забыли пароль?»: the new password is asked first, the mailed code after.
+    private var restorePage: some View {
+        mailPage("Забыли пароль?", "Укажите никнейм или почту, к которой привязан ваш профиль", button: "Продолжить") {
+            plainField("Почта или никнейм", text: $login, content: .username)
+            passwordField("Новый пароль", text: $password, content: .newPassword)
+            passwordField("Повторите пароль", text: $repeatedPassword, content: .newPassword)
+            mismatchNote
+        }
+    }
+
+    @ViewBuilder
+    private var mismatchNote: some View {
+        if !repeatedPassword.isEmpty, repeatedPassword != password {
+            Text("Пароли не совпадают").font(.ax(.footnote)).foregroundStyle(.red)
+        }
+    }
+
+    private func mailPage<Fields: View>(_ title: String, _ detail: String, button: String,
+                                        @ViewBuilder fields: () -> Fields) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
@@ -143,49 +214,17 @@ struct AuthView: View {
                     Text("Anixart").font(.ax(.largeTitle, .semibold))
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("С возвращением").font(.ax(.title2, .semibold))
-                    Text("Войдите, чтобы продолжить").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    Text(title).font(.ax(.title2, .semibold))
+                    Text(detail).font(.ax(.subheadline)).foregroundStyle(.secondary)
                 }
                 .padding(.top, 16)
-                TextField("Почта или никнейм", text: $login)
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .modifier(OutlinedField())
-                HStack {
-                    Group {
-                        if showsPassword {
-                            TextField("Пароль", text: $password)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        } else {
-                            SecureField("Пароль", text: $password)
-                        }
-                    }
-                    .textContentType(.password)
-                    Button { showsPassword.toggle() } label: {
-                        Image(systemName: showsPassword ? "eye.slash" : "eye").foregroundStyle(.secondary)
-                            .frame(width: 44, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(showsPassword ? "Скрыть пароль" : "Показать пароль")
-                }
-                .modifier(OutlinedField())
-                HStack(spacing: 6) {
-                    Text("Забыли пароль?").foregroundStyle(.secondary)
-                    Button("Восстановить") { open(.restore) }.fontWeight(.semibold).foregroundStyle(.primary)
-                }
-                .font(.ax(.subheadline)).frame(minHeight: 32)
-                HStack(spacing: 6) {
-                    Text("Нет профиля?").foregroundStyle(.secondary)
-                    Button("Регистрация") { open(.signUp) }.fontWeight(.semibold).foregroundStyle(.primary)
-                }
-                .font(.ax(.subheadline)).frame(minHeight: 32)
+                fields()
                 if let errorMessage {
                     Text(errorMessage).font(.ax(.footnote)).foregroundStyle(.red)
                 }
                 Button { Task { await submit() } } label: {
                     Group {
-                        if isBusy { ProgressView() } else { Text("Войти").font(.ax(.headline)) }
+                        if isBusy { ProgressView() } else { Text(button).font(.ax(.headline)) }
                     }
                     .foregroundStyle(Theme.popupBackground)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -200,9 +239,50 @@ struct AuthView: View {
         .background(Theme.popupBackground.ignoresSafeArea())
     }
 
+    private func plainField(_ title: String, text: Binding<String>, content: UITextContentType,
+                            keyboard: UIKeyboardType = .default) -> some View {
+        TextField(title, text: text)
+            .textContentType(content)
+            .keyboardType(keyboard)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .modifier(OutlinedField())
+    }
+
+    private func passwordField(_ title: String, text: Binding<String>, content: UITextContentType) -> some View {
+        HStack {
+            Group {
+                if showsPassword {
+                    TextField(title, text: text).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } else {
+                    SecureField(title, text: text)
+                }
+            }
+            .textContentType(content)
+            Button { showsPassword.toggle() } label: {
+                Image(systemName: showsPassword ? "eye.slash" : "eye").foregroundStyle(.secondary)
+                    .frame(width: 44, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showsPassword ? "Скрыть пароль" : "Показать пароль")
+        }
+        .modifier(OutlinedField())
+    }
+
+    private func linkRow(_ question: String, _ action: String, perform: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            Text(question).foregroundStyle(.secondary)
+            Button(action, action: perform).fontWeight(.semibold).foregroundStyle(.primary)
+        }
+        .font(.ax(.subheadline)).frame(minHeight: 32)
+    }
+
     private func open(_ target: Mode) {
         mode = target
         resetFlow()
+        password = ""
+        repeatedPassword = ""
+        showsPassword = false
         showsForm = true
     }
 
@@ -296,10 +376,6 @@ struct AuthView: View {
         Section {
             TextField("Код из письма", text: $code)
                 .keyboardType(.numberPad)
-            if mode == .restore {
-                SecureField("Новый пароль", text: $password)
-                    .textContentType(.newPassword)
-            }
         } footer: {
             Text("Код отправлен на \(mode == .signUp ? email : login).")
         }
@@ -316,15 +392,15 @@ struct AuthView: View {
 
     private var canSubmit: Bool {
         if pendingHash != nil {
-            return code.count >= 4 && (mode != .restore || password.count >= 6)
+            return code.count >= 4
         }
         switch mode {
         case .signIn:
             return !login.isEmpty && !password.isEmpty
         case .signUp:
-            return !login.isEmpty && email.contains("@") && password.count >= 6
+            return !login.isEmpty && email.contains("@") && password.count >= 6 && repeatedPassword == password
         case .restore:
-            return !login.isEmpty
+            return !login.isEmpty && password.count >= 6 && repeatedPassword == password
         }
     }
 
@@ -370,8 +446,7 @@ struct AuthView: View {
                 throw AnixartError.api(code: AnixartStatus.failed, path: "auth/restore")
             }
             pendingHash = hash
-            password = ""
-            infoMessage = "Код отправлен. Укажите новый пароль."
+            infoMessage = "Код отправлен. Проверьте почту."
         }
     }
 
