@@ -303,3 +303,52 @@ struct SignInPromptView: View {
         }
     }
 }
+
+/// Android groups the eight sort orders into four fields, each with a direction.
+enum BookmarkSortField: CaseIterable, Identifiable {
+    case added, year, alphabet, rating
+    var id: Self { self }
+
+    init(_ sort: BookmarkSort) {
+        switch sort {
+        case .addedDescending, .addedAscending: self = .added
+        case .releaseDateDescending, .releaseDateAscending: self = .year
+        case .titleDescending, .titleAscending: self = .alphabet
+        case .ratingDescending, .ratingAscending: self = .rating
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .added: return "По добавлению"
+        case .year: return "По году"
+        case .alphabet: return "По алфавиту"
+        case .rating: return "По рейтингу"
+        }
+    }
+
+    var options: [BookmarkSort] {
+        switch self {
+        case .added: return [.addedDescending, .addedAscending]
+        case .year: return [.releaseDateDescending, .releaseDateAscending]
+        case .alphabet: return [.titleDescending, .titleAscending]
+        case .rating: return [.ratingDescending, .ratingAscending]
+        }
+    }
+}
+
+extension BookmarkSort {
+    /// The direction alone, once the field is named by the submenu.
+    var directionTitle: String {
+        switch self {
+        case .addedDescending: return "Сначала новые"
+        case .addedAscending: return "Сначала старые"
+        case .releaseDateDescending: return "Сначала новые"
+        case .releaseDateAscending: return "Сначала старые"
+        case .titleDescending: return "А–Я"
+        case .titleAscending: return "Я–А"
+        case .ratingDescending: return "Сначала высокий"
+        case .ratingAscending: return "Сначала низкий"
+        }
+    }
+}
