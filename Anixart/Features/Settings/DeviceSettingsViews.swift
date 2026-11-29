@@ -72,6 +72,19 @@ struct DevicePlaybackSettingsView: View {
             else if let choice = PlayerChoice(rawValue: value) { preferences.save(choice: choice, alwaysAsk: false) }
         })
     }
+    private var rewind: Int { min(600, max(0, preferences.rewindSeconds)) }
+    private func setRewind(_ seconds: Int) { preferences.setRewindSeconds(min(600, max(0, seconds))) }
+
+    private func rewindWheel(_ title: String, unit: String, range: ClosedRange<Int>, value: Int,
+                             set: @escaping (Int) -> Void) -> some View {
+        Picker(title, selection: Binding(get: { value }, set: set)) {
+            ForEach(Array(range), id: \.self) { Text("\($0) \(unit)").tag($0) }
+        }
+        .pickerStyle(.wheel)
+        .frame(maxWidth: .infinity)
+        .clipped()
+    }
+
     var body: some View {
         Form {
             Section {
@@ -82,11 +95,15 @@ struct DevicePlaybackSettingsView: View {
             } footer: { Text("АниксПлеер — отдельное Android-приложение; в клиенте iOS он не используется.") }
             Section {
                 Picker("Качество по умолчанию", selection: $preferredQuality) {
-                    Text("Максимальное").tag(0)
-                    Text("1080p").tag(1080)
-                    Text("720p").tag(720)
-                    Text("480p").tag(480)
+                    Text("Максимально доступное").tag(0)
+                    // No picture is one line tall, so this always ends at the lowest one.
+                    Text("Минимально доступное").tag(1)
                     Text("360p").tag(360)
+                    Text("480p").tag(480)
+                    Text("720p").tag(720)
+                    Text("1080p").tag(1080)
+                    Text("1440p").tag(1440)
+                    Text("2160p").tag(2160)
                 }
             } footer: { Text("Для источников, у которых есть несколько качеств (например, Kodik). Если выбранного нет, берётся ближайшее. Во время просмотра качество можно сменить в плеере.") }
             Section {
@@ -98,9 +115,13 @@ struct DevicePlaybackSettingsView: View {
                 Toggle("Горизонтальное положение", isOn: $landscapeOnly)
             } footer: { Text("Во встроенном плеере разрешить только горизонтальное положение.") }
             Section("Перемотка опенинга") {
-                Stepper("\(preferences.rewindSeconds) сек.", value: Binding(get: { min(600, max(0, preferences.rewindSeconds)) },
-                                                                         set: { preferences.setRewindSeconds($0) }), in: 0...600, step: 5)
-                Text("Рекомендуемое время: 85 секунд (1 мин. 25 сек.).").font(.ax(.caption)).foregroundStyle(.secondary)
+                HStack(spacing: 0) {
+                    rewindWheel("Минуты", unit: "мин", range: 0...10, value: rewind / 60) { setRewind($0 * 60 + rewind % 60) }
+                    rewindWheel("Секунды", unit: "сек", range: 0...59, value: rewind % 60) { setRewind(rewind / 60 * 60 + $0) }
+                }
+                .frame(height: 120)
+                Text("Кнопка перемотки во встроенном плеере пропускает заставку. Рекомендуемое время: 1 минута 25 секунд.")
+                    .font(.ax(.caption)).foregroundStyle(.secondary)
             }
         }
         .settingsCardStyle()
