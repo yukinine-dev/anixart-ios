@@ -30,6 +30,10 @@ import sys
 CHAINS = [
     ("Anime4K_Restore_CNN_S.glsl", "restore"),
     ("Anime4K_Upscale_CNN_x2_S.glsl", "upscaleX2"),
+    ("Anime4K_Restore_CNN_M.glsl", "restoreM"),
+    ("Anime4K_Upscale_CNN_x2_M.glsl", "upscaleX2M"),
+    ("Anime4K_Restore_CNN_L.glsl", "restoreL"),
+    ("Anime4K_Upscale_CNN_x2_L.glsl", "upscaleX2L"),
 ]
 
 # Substituted in one pass on whole words. Done as a list of string replacements

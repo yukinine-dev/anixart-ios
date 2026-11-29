@@ -32,6 +32,9 @@ struct EmbeddedPlayerView: View {
     @State private var isShowingEnhanceExplainer = false
     @AppStorage(PlaybackPreferenceKey.smartSkip) private var smartSkip = true
     @AppStorage(PlaybackPreferenceKey.landscapeOnly) private var landscapeOnly = true
+    @AppStorage("player.enhance.showsFrameRate") private var showsFrameRate = true
+    /// Kept with the preset it was measured under, so a switch shows no stale numbers.
+    @State private var measured: (preset: VideoEnhanceFilter.Strength, reading: FrameRateMeter.Reading)?
     private var playerOrientations: UIInterfaceOrientationMask { landscapeOnly ? .landscape : .allButUpsideDown }
 
     var body: some View {
@@ -52,10 +55,15 @@ struct EmbeddedPlayerView: View {
                     player: model.player,
                     isFilling: model.isFilling,
                     strength: preferences.enhanceStrength,
+                    onReading: { measured = (preferences.enhanceStrength, $0) },
                     onFailure: { model.reportEnhancementFailure($0) }
                 )
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+
+                if showsFrameRate {
+                    frameRateBadge
+                }
             }
 
             Color.clear
@@ -317,7 +325,7 @@ struct EmbeddedPlayerView: View {
                     get: { model.quality },
                     set: { model.setQuality($0) }
                 )) {
-                    ForEach(model.qualities) { quality in
+                    ForEach(VideoQuality.menuOrder(model.qualities)) { quality in
                         Text(quality.title).tag(quality)
                     }
                 }
@@ -327,32 +335,13 @@ struct EmbeddedPlayerView: View {
 
             if VideoEnhanceFilter.isAvailable {
                 Divider()
-                Button {
-                    if model.isEnhanced {
-                        model.setEnhancement(false)
-                    } else if preferences.hasSeenEnhanceExplainer {
-                        model.setEnhancement(true)
-                    } else {
-                        isShowingEnhanceExplainer = true
-                    }
-                } label: {
-                    Label(
-                        "Режим улучшения видео +",
-                        systemImage: model.isEnhanced ? "checkmark.circle.fill" : "wand.and.stars"
-                    )
-                }
-
+                // Two kinds of processing, one at a time. How much is too much is a
+                // matter of taste, settled by switching while watching.
+                enhancementMenu("Anime4K", icon: "sparkles", levels: VideoEnhanceFilter.Strength.presets)
+                enhancementMenu("Режим улучшения видео +", icon: "wand.and.stars",
+                                levels: VideoEnhanceFilter.Strength.sharpeners)
                 if model.isEnhanced {
-                    // How sharp is too sharp is a matter of taste, and the only
-                    // way to settle it is to change it while watching.
-                    Picker("Сила улучшения", selection: Binding(
-                        get: { preferences.enhanceStrength },
-                        set: { preferences.setEnhanceStrength($0) }
-                    )) {
-                        ForEach(VideoEnhanceFilter.Strength.available) { level in
-                            Text(level.title).tag(level)
-                        }
-                    }
+                    Toggle("Показывать FPS", isOn: $showsFrameRate)
                 }
             }
         } label: {
@@ -363,10 +352,64 @@ struct EmbeddedPlayerView: View {
                     .background(.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 3))
                     .foregroundStyle(.black)
                 Text(model.quality.title).font(.ax(.subheadline))
+                if model.isEnhanced, preferences.enhanceStrength.usesNeuralChain {
+                    Text("· A4K").font(.ax(.subheadline, .semibold))
+                }
                 Image(systemName: "chevron.down").font(.ax(.caption))
             }
             .playerHitHeight()
         }
+    }
+
+    /// One kind of processing with its presets and «Выкл».
+    private func enhancementMenu(_ title: String, icon: String,
+                                 levels: [VideoEnhanceFilter.Strength]) -> some View {
+        let offered = levels.filter { VideoEnhanceFilter.Strength.available.contains($0) }
+        let current = model.isEnhanced && offered.contains(preferences.enhanceStrength)
+            ? preferences.enhanceStrength : nil
+        return Menu {
+            Picker(title, selection: Binding<Int>(get: { current?.rawValue ?? -1 }, set: { value in
+                guard let level = VideoEnhanceFilter.Strength(rawValue: value) else {
+                    model.setEnhancement(false)
+                    return
+                }
+                preferences.setEnhanceStrength(level)
+                guard !model.isEnhanced else { return }
+                if preferences.hasSeenEnhanceExplainer {
+                    model.setEnhancement(true)
+                } else {
+                    isShowingEnhanceExplainer = true
+                }
+            })) {
+                Text("Выкл").tag(-1)
+                ForEach(offered) { Text($0.title).tag($0.rawValue) }
+            }
+        } label: {
+            Label(current.map { "\(title): \($0.title)" } ?? title, systemImage: icon)
+        }
+    }
+
+    /// What the processing costs on this device: frames finished a second and the
+    /// GPU time of one. Most anime is 24 frames a second, about 41 ms each.
+    private var frameRateBadge: some View {
+        let preset = preferences.enhanceStrength
+        let name = preset.usesNeuralChain ? "Anime4K \(preset.title)" : "Улучшение: \(preset.title)"
+        var parts = [name]
+        if let measured, measured.preset == preset {
+            parts.append("\(Int(measured.reading.framesPerSecond.rounded())) кадр/с")
+            if let gpu = measured.reading.gpuMilliseconds { parts.append("GPU \(Int(gpu.rounded())) мс") }
+        } else {
+            parts.append("измеряю…")
+        }
+        return Text(parts.joined(separator: " · "))
+            .font(.ax(.caption, .medium)).monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.black.opacity(0.55), in: Capsule())
+            // Below the top bar of the controls.
+            .padding(.top, 60)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
     }
 
     private var lockButton: some View {

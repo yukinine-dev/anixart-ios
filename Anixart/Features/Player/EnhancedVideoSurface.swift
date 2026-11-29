@@ -22,6 +22,8 @@ struct EnhancedVideoSurface: UIViewRepresentable {
     var isFilling: Bool
     /// How hard the kernel pushes, from the user's own setting.
     var strength: VideoEnhanceFilter.Strength
+    /// About once a second while frames are being processed.
+    var onReading: (FrameRateMeter.Reading) -> Void = { _ in }
     /// Called when the kernel cannot be run at all, so the toggle is not left
     /// on over a black screen.
     var onFailure: (String) -> Void
@@ -48,12 +50,14 @@ struct EnhancedVideoSurface: UIViewRepresentable {
         view.preferredFramesPerSecond = 60
         context.coordinator.isFilling = isFilling
         context.coordinator.strength = strength
+        context.coordinator.onReading = onReading
         return view
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.isFilling = isFilling
         context.coordinator.strength = strength
+        context.coordinator.onReading = onReading
     }
 
     static func dismantleUIView(_ view: MTKView, coordinator: Renderer) {
@@ -69,6 +73,12 @@ struct EnhancedVideoSurface: UIViewRepresentable {
         let device: MTLDevice?
         var isFilling = false
         var strength: VideoEnhanceFilter.Strength = .medium
+        var onReading: (FrameRateMeter.Reading) -> Void = { _ in }
+        private var meter = FrameRateMeter()
+        /// Frames the GPU has not finished yet. `draw` runs on the main thread, and
+        /// asking for a drawable while all are busy would stall the whole interface
+        /// -- which a network too heavy for the device would do all the time.
+        private var framesInFlight = 0
 
         private let player: AVPlayer
         private let onFailure: (String) -> Void
@@ -201,7 +211,8 @@ struct EnhancedVideoSurface: UIViewRepresentable {
             // Do this before acquiring a drawable or building any CI graph.
             // New frames still render at the existing cadence; unchanged
             // paused/buffering frames retain their last presented texture.
-            guard renderState.needsRender(configuration: configuration),
+            guard framesInFlight < 2,
+                  renderState.needsRender(configuration: configuration),
                   let drawable = view.currentDrawable,
                   let commandBuffer = queue.makeCommandBuffer()
             else { return }
@@ -229,10 +240,25 @@ struct EnhancedVideoSurface: UIViewRepresentable {
                 return
             }
             commandBuffer.present(drawable)
+            framesInFlight += 1
+            commandBuffer.addCompletedHandler { [weak self] buffer in
+                let gpuSeconds = buffer.gpuEndTime - buffer.gpuStartTime
+                let failure = buffer.status == .error ? (buffer.error?.localizedDescription ?? "ошибка GPU") : nil
+                DispatchQueue.main.async { self?.frameFinished(gpuSeconds: gpuSeconds, failure: failure) }
+            }
             commandBuffer.commit()
             // Only consume the pending frame after submission. If a drawable
             // was temporarily unavailable, the next tick must try again.
             renderState.didSubmit(configuration: configuration)
+        }
+
+        private func frameFinished(gpuSeconds: Double, failure: String?) {
+            framesInFlight = max(0, framesInFlight - 1)
+            if let failure {
+                report("Кадр не удалось обработать: \(failure)")
+            } else if let reading = meter.record(at: CACurrentMediaTime(), gpuSeconds: gpuSeconds) {
+                onReading(reading)
+            }
         }
 
         /// Same geometry as `AVLayerVideoGravity`: fit by default, fill when the
@@ -261,7 +287,8 @@ struct EnhancedVideoSurface: UIViewRepresentable {
             // Anime4K's own x2 layer first, where there is room for it: it was
             // trained to double a picture, which Lanczos was not. Whatever is
             // left over after that is an ordinary resample.
-            if strength.usesNeuralChain, scale > 1.2, let doubled = Anime4KFilter.upscaleX2(frame) {
+            if let model = strength.model, scale > 1.2,
+               let doubled = Anime4KFilter.upscaleX2(frame, model: model) {
                 frame = doubled
                 remaining = scale / 2
             }

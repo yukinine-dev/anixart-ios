@@ -23,6 +23,19 @@ struct VideoQuality: Identifiable, Hashable, Sendable {
 
     static let auto = VideoQuality(id: "auto", title: "Авто", peakBitRate: 0)
 
+    /// As the menu lists them: «Авто» first, then from the lowest picture to the
+    /// highest. The list itself keeps the order playback relies on.
+    static func menuOrder(_ qualities: [VideoQuality]) -> [VideoQuality] {
+        func number(_ quality: VideoQuality) -> Double {
+            if quality.id == auto.id { return -1 }
+            // "720p"; a variant without a size is titled by its bitrate instead.
+            return Int(quality.title.prefix(while: \.isNumber)).map { Double($0) } ?? quality.peakBitRate
+        }
+        return qualities.enumerated()
+            .sorted { (number($0.element), $0.offset) < (number($1.element), $1.offset) }
+            .map(\.element)
+    }
+
     /// "1080p" from a variant's presentation size, falling back to its bitrate
     /// when the playlist does not declare one.
     init(variant: AVAssetVariant) {

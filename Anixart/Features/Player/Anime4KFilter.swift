@@ -2,6 +2,28 @@ import CoreImage
 import Foundation
 import os
 
+/// The size of the network, as upstream names them. A larger one restores more and
+/// costs more GPU time per frame.
+enum Anime4KModel: CaseIterable, Sendable {
+    case small, medium, large
+
+    var restorePasses: [Anime4KPass] {
+        switch self {
+        case .small: return Anime4KChain.restore
+        case .medium: return Anime4KChain.restoreM
+        case .large: return Anime4KChain.restoreL
+        }
+    }
+
+    var upscalePasses: [Anime4KPass] {
+        switch self {
+        case .small: return Anime4KChain.upscaleX2
+        case .medium: return Anime4KChain.upscaleX2M
+        case .large: return Anime4KChain.upscaleX2L
+        }
+    }
+}
+
 /// Runs a converted Anime4K chain over one frame.
 ///
 /// The hand-written kernel next door measures an edge and sharpens it. These are
@@ -10,6 +32,8 @@ import os
 /// and `upscaleX2` is four more plus a depth-to-space layer that doubles the
 /// picture. That is a different kind of thing from a sharpener, and it is why
 /// faces come back rather than just getting crisper edges.
+///
+/// Each job comes in three sizes of network, see `Anime4KModel`.
 ///
 /// The passes and their wiring are generated from the upstream shaders -- see
 /// `Anime4KChain.swift` and `Tools/convert-anime4k.py`. Nothing here knows what
@@ -25,15 +49,29 @@ enum Anime4KFilter {
         return try? Data(contentsOf: url)
     }()
 
-    /// One `CIKernel` per generated function, built once.
+    /// One `CIKernel` per generated function, built once per model, and only for a
+    /// model that is asked for.
     ///
-    /// Nine kernels across the two chains, and `CIKernel(functionName:)` parses
+    /// There are several kernels in each chain, and `CIKernel(functionName:)` parses
     /// the library each time it is called -- doing that sixty times a second
     /// would cost more than the convolutions.
-    private static let kernels: [String: CIKernel] = {
+    private static let smallKernels = build(.small)
+    private static let mediumKernels = build(.medium)
+    private static let largeKernels = build(.large)
+
+    private static func kernels(for model: Anime4KModel) -> [String: CIKernel] {
+        switch model {
+        case .small: return smallKernels
+        case .medium: return mediumKernels
+        case .large: return largeKernels
+        }
+    }
+
+    /// Empty when any kernel of the model fails: half a network is no network.
+    private static func build(_ model: Anime4KModel) -> [String: CIKernel] {
         guard let library else { return [:] }
         var built: [String: CIKernel] = [:]
-        for pass in Anime4KChain.restore + Anime4KChain.upscaleX2 {
+        for pass in model.restorePasses + model.upscalePasses {
             guard built[pass.function] == nil else { continue }
             do {
                 built[pass.function] = try CIKernel(
@@ -48,25 +86,25 @@ enum Anime4KFilter {
             }
         }
         return built
-    }()
+    }
 
-    static var isAvailable: Bool { !kernels.isEmpty }
+    static func isAvailable(_ model: Anime4KModel) -> Bool { !kernels(for: model).isEmpty }
 
     /// Undoes what the encode did, at the frame's own resolution.
-    static func restore(_ image: CIImage) -> CIImage? {
-        run(Anime4KChain.restore, on: image)
+    static func restore(_ image: CIImage, model: Anime4KModel) -> CIImage? {
+        run(model.restorePasses, with: kernels(for: model), on: image)
     }
 
     /// Doubles the picture.
     ///
     /// Worth it only when the display is actually asking for more pixels than
     /// the frame has; the caller decides, as mpv does with its `WHEN` directive.
-    static func upscaleX2(_ image: CIImage) -> CIImage? {
-        run(Anime4KChain.upscaleX2, on: image)
+    static func upscaleX2(_ image: CIImage, model: Anime4KModel) -> CIImage? {
+        run(model.upscalePasses, with: kernels(for: model), on: image)
     }
 
-    private static func run(_ chain: [Anime4KPass], on image: CIImage) -> CIImage? {
-        guard isAvailable else { return nil }
+    private static func run(_ chain: [Anime4KPass], with kernels: [String: CIKernel], on image: CIImage) -> CIImage? {
+        guard !kernels.isEmpty else { return nil }
 
         // Every pass computes its own sampling position from `dest.coord()` and
         // the sizes it is handed, and that arithmetic assumes an image whose
