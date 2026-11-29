@@ -216,6 +216,13 @@ final class SessionController {
         }
     }
 
+    func signInWithTelegram(idToken: String) async throws {
+        try await authenticate {
+            let response = try await client.send(AuthEndpoints.signInWithTelegram(idToken: idToken))
+            return (response.profileToken?.token, response.profile)
+        }
+    }
+
     func signInWithYandex(accessToken: String) async throws {
         try await authenticate {
             let response = try await client.send(AuthEndpoints.signInWithYandex(accessToken: accessToken))
