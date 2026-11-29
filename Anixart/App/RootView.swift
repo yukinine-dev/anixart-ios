@@ -15,6 +15,9 @@ struct RootView: View {
     /// Sections whose first page is covered by a pushed one.
     @State private var coveredRoots: Set<Tab> = []
     @State private var isKeyboardShown = false
+    /// The start page with sign-in and registration, shown once after installing.
+    @AppStorage("onboarding.welcomeShown") private var welcomeShown = false
+    @State private var showsWelcome = false
 
     enum Tab: Hashable, CaseIterable {
         // Four root sections (the beta moved Профиль behind the avatar); search and catalogue
@@ -72,6 +75,14 @@ struct RootView: View {
             }
         }
         .environment(\.returnToHome, homeAction)
+        .onAppear {
+            // Launch routes are for the CI screenshots and must open their screen.
+            if !welcomeShown, LaunchScreen.current == .home, !env.session.isSignedIn { showsWelcome = true }
+        }
+        .fullScreenCover(isPresented: $showsWelcome, onDismiss: { welcomeShown = true }) {
+            AuthView().anixartAppearance().anixartColorScheme()
+        }
+        .onChange(of: env.session.isSignedIn) { _, signedIn in if signedIn { showsWelcome = false } }
         .anixartAppearance()
         .anixartColorScheme()
         // Most of Anixart works signed out, so any screen that needs a session asks

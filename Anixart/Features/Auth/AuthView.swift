@@ -15,6 +15,8 @@ struct AuthView: View {
     /// The first page: the ways in. The form opens from it.
     @State private var showsForm = false
     @State private var unavailableService: String?
+    @State private var isRegisterHub = false
+    @State private var showsPassword = false
     @State private var login = ""
     @State private var email = ""
     @State private var password = ""
@@ -31,7 +33,9 @@ struct AuthView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if showsForm { form } else { landing }
+                if !showsForm { landing }
+                else if mode == .signIn, pendingHash == nil { signInPage }
+                else { form }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -47,80 +51,153 @@ struct AuthView: View {
         .interactiveDismissDisabled(isBusy)
     }
 
-    /// The Android sign-in page: the logo, «Войти с помощью», the services, then the
-    /// login by mail or nickname, registration and «Пропустить».
+    /// The Android start page and its registration twin: the logo, the services, mail,
+    /// the other page and «Пропустить».
     private var landing: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Image("BrandLogo").resizable().scaledToFit().frame(width: 88, height: 88)
-                    .padding(.top, 24)
+                Image("BrandLogo").resizable().scaledToFit().frame(width: 104, height: 104)
+                    .padding(.top, 8)
                     .accessibilityHidden(true)
-                Text("Anixart").font(.ax(.largeTitle, .bold)).padding(.bottom, 20)
+                Text("Anixart").font(.ax(.largeTitle, .semibold)).padding(.bottom, 24)
 
-                Text("Войти с помощью").font(.ax(.subheadline)).foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    serviceButton("Яндекс", mark: "Я")
-                    serviceButton("ВКонтакте", icon: "SocialVK")
+                Text(isRegisterHub ? "Регистрация с помощью" : "Войти с помощью")
+                    .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                serviceButton("Яндекс", mark: "Я")
+                serviceButton("ВКонтакте", icon: "SocialVK")
+                serviceButton("Telegram", icon: "SocialTelegram")
+                serviceButton("Google", mark: "G")
+                Button { open(isRegisterHub ? .signUp : .signIn) } label: {
+                    pill { Image(systemName: "envelope") } title: { Text(isRegisterHub ? "Почта" : "Почта или никнейм") }
                 }
-                HStack(spacing: 10) {
-                    serviceButton("Telegram", icon: "SocialTelegram")
-                    serviceButton("Google", mark: "G")
-                }
+                .buttonStyle(.plain)
                 if let unavailableService {
-                    Text("Вход через \(unavailableService) в этом клиенте пока не работает. Войдите по почте или никнейму.")
+                    Text("Вход через \(unavailableService) в этом клиенте пока не работает. Используйте почту.")
                         .font(.ax(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
 
-                Divider().padding(.vertical, 8)
-
-                Button { open(.signIn) } label: {
-                    Label("Почта или никнейм", systemImage: "envelope.fill")
-                        .font(.ax(.headline)).foregroundStyle(Theme.popupBackground)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color.primary.opacity(0.9), in: Capsule())
-                }
-                .buttonStyle(.plain)
-
                 HStack(spacing: 6) {
-                    Text("Нет профиля?").foregroundStyle(.secondary)
-                    Button("Регистрация") { open(.signUp) }.fontWeight(.semibold)
+                    Text(isRegisterHub ? "Уже есть профиль?" : "Нет профиля?").foregroundStyle(.secondary)
+                    Button(isRegisterHub ? "Войти" : "Регистрация") { isRegisterHub.toggle(); unavailableService = nil }
+                        .fontWeight(.semibold).foregroundStyle(.primary)
                 }
                 .font(.ax(.subheadline))
                 .frame(minHeight: 44)
 
-                Button("Пропустить") { dismiss() }
-                    .font(.ax(.body, .semibold))
-                    .frame(minHeight: 44)
+                Button { dismiss() } label: {
+                    Text("Пропустить").font(.ax(.body, .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.2)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
 
                 VStack(spacing: 6) {
                     Text("Регистрируясь или продолжая использовать приложение, вы принимаете условия Пользовательского соглашения и подтверждаете, что ознакомлены с Политикой конфиденциальности.")
                     Link("Пользовательское соглашение", destination: AnixartEnvironment.webBaseURL.appendingPathComponent("terms"))
                 }
                 .font(.ax(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .padding(.top, 16)
+                .padding(.top, 28)
             }
-            .padding(24)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
         }
+        .background(Theme.popupBackground.ignoresSafeArea())
+    }
+
+    private func pill<Icon: View, Title: View>(@ViewBuilder icon: () -> Icon, @ViewBuilder title: () -> Title) -> some View {
+        ZStack {
+            title().font(.ax(.body, .medium))
+            HStack { icon().frame(width: 24, height: 24); Spacer() }.padding(.horizontal, 22)
+        }
+        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(Color.primary.opacity(0.1), in: Capsule())
+        .contentShape(Capsule())
     }
 
     /// A service the original signs in with. None of them is connected here yet, and
     /// each button says so.
     private func serviceButton(_ title: String, icon: String? = nil, mark: String = "") -> some View {
         Button { unavailableService = title } label: {
-            VStack(spacing: 3) {
-                HStack(spacing: 8) {
-                    if let icon { Image(icon).resizable().scaledToFit().frame(width: 20, height: 20) }
-                    else { Text(mark).font(.system(size: 18, weight: .bold)) }
-                    Text(title).font(.ax(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            pill {
+                if let icon { Image(icon).resizable().scaledToFit() }
+                else { Text(mark).font(.system(size: 19, weight: .bold)) }
+            } title: {
+                VStack(spacing: 1) {
+                    Text(title)
+                    Text("пока не работает").font(.ax(.caption2)).foregroundStyle(.secondary)
                 }
-                Text("пока не работает").font(.ax(.caption2)).foregroundStyle(.secondary)
             }
-            .foregroundStyle(.primary)
-            .frame(maxWidth: .infinity, minHeight: 58)
-            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    /// «С возвращением»: the two fields, restore, registration and the white button.
+    private var signInPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 14) {
+                    Image("BrandLogo").resizable().scaledToFit().frame(width: 52, height: 52).accessibilityHidden(true)
+                    Text("Anixart").font(.ax(.largeTitle, .semibold))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("С возвращением").font(.ax(.title2, .semibold))
+                    Text("Войдите, чтобы продолжить").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                }
+                .padding(.top, 16)
+                TextField("Почта или никнейм", text: $login)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .modifier(OutlinedField())
+                HStack {
+                    Group {
+                        if showsPassword {
+                            TextField("Пароль", text: $password)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        } else {
+                            SecureField("Пароль", text: $password)
+                        }
+                    }
+                    .textContentType(.password)
+                    Button { showsPassword.toggle() } label: {
+                        Image(systemName: showsPassword ? "eye.slash" : "eye").foregroundStyle(.secondary)
+                            .frame(width: 44, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showsPassword ? "Скрыть пароль" : "Показать пароль")
+                }
+                .modifier(OutlinedField())
+                HStack(spacing: 6) {
+                    Text("Забыли пароль?").foregroundStyle(.secondary)
+                    Button("Восстановить") { open(.restore) }.fontWeight(.semibold).foregroundStyle(.primary)
+                }
+                .font(.ax(.subheadline)).frame(minHeight: 32)
+                HStack(spacing: 6) {
+                    Text("Нет профиля?").foregroundStyle(.secondary)
+                    Button("Регистрация") { open(.signUp) }.fontWeight(.semibold).foregroundStyle(.primary)
+                }
+                .font(.ax(.subheadline)).frame(minHeight: 32)
+                if let errorMessage {
+                    Text(errorMessage).font(.ax(.footnote)).foregroundStyle(.red)
+                }
+                Button { Task { await submit() } } label: {
+                    Group {
+                        if isBusy { ProgressView() } else { Text("Войти").font(.ax(.headline)) }
+                    }
+                    .foregroundStyle(Theme.popupBackground)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Color.primary.opacity(canSubmit ? 0.9 : 0.4), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy || !canSubmit)
+                .padding(.top, 12)
+            }
+            .padding(24)
+        }
+        .background(Theme.popupBackground.ignoresSafeArea())
     }
 
     private func open(_ target: Mode) {
@@ -169,6 +246,15 @@ struct AuthView: View {
     }
 
     // MARK: - Fields
+
+    private struct OutlinedField: ViewModifier {
+        func body(content: Content) -> some View {
+            content.font(.ax(.body))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 56)
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.3)))
+        }
+    }
 
     @ViewBuilder
     private var credentialFields: some View {
