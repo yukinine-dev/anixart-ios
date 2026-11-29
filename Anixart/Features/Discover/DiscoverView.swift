@@ -7,6 +7,8 @@ struct DiscoverView: View {
     @Environment(AppEnvironment.self) private var env
     @State private var model: DiscoverViewModel?
     @State private var isShowingSearch = false
+    /// The colour of the banner on screen: the top of the page and the header take it.
+    @State private var bannerTint: Color?
     @State private var headerHidden = false
     @State private var isShowingSettings = false
     @State private var isShowingFilter = false
@@ -22,12 +24,14 @@ struct DiscoverView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                BrowsingHeader(onSettings: { isShowingSettings = true })
+                BrowsingHeader(onSettings: { isShowingSettings = true }, iconTint: bannerTint)
                     .collapsible(headerHidden)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                         if let model, model.hasCurrentViewer, !model.banners.isEmpty {
-                            BannerCarousel(banners: model.banners, viewer: model.viewer)
+                            BannerCarousel(banners: model.banners, viewer: model.viewer, onTint: { tint in
+                                withAnimation(.easeInOut(duration: 0.6)) { bannerTint = tint }
+                            })
                         }
                         shortcuts
                         if let model, model.hasCurrentViewer { content(model) }
@@ -37,6 +41,13 @@ struct DiscoverView: View {
                     .padding(.bottom, 120)
                 }
                 .refreshable { await model?.load() }
+            }
+            .background(alignment: .top) {
+                LinearGradient(colors: [(bannerTint ?? .clear).opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 460)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
             .collapsesHeader($headerHidden)
             .marksTabRoot()
@@ -273,6 +284,10 @@ struct BannerCarousel: View {
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     let banners: [Interesting]
     let viewer: ProfileViewerKey
+    var onTint: ((Color?) -> Void)?
+    @Environment(\.scenePhase) private var scenePhase
+    /// The films play only while this page is the one on screen.
+    @State private var isOnScreen = false
 
     @State private var current: Interesting.ID?
     @State private var progress: CGFloat = 0
@@ -299,6 +314,15 @@ struct BannerCarousel: View {
         .scrollPosition(id: $current)
         .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in isInteracting = true })
         .task(id: TimerKey(id: currentID.map { "\($0)" } ?? "", interacting: isInteracting)) { await run() }
+        .task(id: currentID) { await readTint() }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
+    }
+
+    private func readTint() async {
+        guard let banner = banners.first(where: { $0.id == currentID }), let url = AnixartURL.image(banner.image),
+              let thumbnail = await ImageLoader.shared.image(for: url, pixelSize: 64), !Task.isCancelled else { return }
+        onTint?(PosterColorExtractor.dominantAccent(of: thumbnail) ?? PosterColorExtractor.tint(of: thumbnail).top)
     }
 
     private struct TimerKey: Hashable { let id: String; let interacting: Bool }
@@ -346,6 +370,13 @@ struct BannerCarousel: View {
                         image.resizable().scaledToFill()
                     } placeholder: {
                         Rectangle().fill(.quaternary)
+                    }
+                }
+                .overlay {
+                    // Only the banner on screen keeps a player.
+                    if isCurrent, !reduceMotion, !resourceSaving, let film = AnixartURL.image(banner.imageAnimation) {
+                        BannerVideoView(url: film, isPlaying: isOnScreen && scenePhase == .active)
+                            .allowsHitTesting(false)
                     }
                 }
                 .overlay(alignment: .bottomLeading) {

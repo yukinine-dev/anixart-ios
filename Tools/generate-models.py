@@ -55,6 +55,7 @@ JSON_KEY_OVERRIDE = {
     ("ProfileCompact", "badgeName"): "badge_name",
     ("ProfileCompact", "badgeType"): "badge_type",
     ("ProfileCompact", "badgeUrl"): "badge_url",
+    ("Interesting", "isHidden"): "is_hidden",
 }
 
 # Types whose decoder coerces scalars instead of trusting the JSON type.

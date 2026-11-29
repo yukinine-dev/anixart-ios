@@ -11,7 +11,12 @@ struct OverviewHeader: View {
     @Environment(AppEnvironment.self) private var env
     let onSettings: () -> Void
     var onSearch: (() -> Void)?
+    var iconTint: Color?
     private static let iconSize: CGFloat = 21
+
+    private var iconStyle: AnyShapeStyle {
+        iconTint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -34,7 +39,7 @@ struct OverviewHeader: View {
             Button(action: onSettings) {
                 Image(systemName: "gearshape")
                     .font(.system(size: Self.iconSize))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(iconStyle)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -42,7 +47,7 @@ struct OverviewHeader: View {
             NavigationLink { NotificationsView() } label: {
                 Image(systemName: "bell")
                     .font(.system(size: Self.iconSize))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(iconStyle)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                     .overlay(alignment: .topTrailing) {

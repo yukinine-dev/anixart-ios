@@ -69,6 +69,48 @@ enum PosterColorExtractor {
         return Color(hue: hue, saturation: saturation, brightness: 0.92)
     }
 
+    /// The hue that covers the largest part of the picture, counting only clearly
+    /// coloured pixels and halving the warm ones, which are mostly skin and paper.
+    static func widestHue(of image: UIImage) -> Color? {
+        guard let source = image.cgImage else { return nil }
+        let side = 32
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        let samples: [(hue: Double, saturation: Double, brightness: Double)] = (0..<(side * side)).map { index in
+            var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(red: CGFloat(pixels[index * 4]) / 255, green: CGFloat(pixels[index * 4 + 1]) / 255,
+                    blue: CGFloat(pixels[index * 4 + 2]) / 255, alpha: 1)
+                .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+            return (Double(hue), Double(saturation), Double(brightness))
+        }
+        guard let hue = widestHue(samples) else { return nil }
+        return Color(hue: hue, saturation: 0.72, brightness: 0.95)
+    }
+
+    /// Pure part of `widestHue(of:)`: hues in 0...1.
+    static func widestHue(_ samples: [(hue: Double, saturation: Double, brightness: Double)]) -> Double? {
+        let buckets = 12
+        var weight = [Double](repeating: 0, count: buckets)
+        var sum = [Double](repeating: 0, count: buckets)
+        var count = [Double](repeating: 0, count: buckets)
+        for sample in samples where sample.saturation > 0.22 && sample.brightness > 0.2 {
+            let bucket = min(buckets - 1, max(0, Int(sample.hue * Double(buckets))))
+            let isWarm = sample.hue < 0.14 || sample.hue > 0.93
+            weight[bucket] += isWarm ? 0.5 : 1
+            sum[bucket] += sample.hue
+            count[bucket] += 1
+        }
+        guard let best = weight.indices.max(by: { weight[$0] < weight[$1] }), count[best] > 0 else { return nil }
+        return sum[best] / count[best]
+    }
+
     private static let context = CIContext(options: [.workingColorSpace: NSNull()])
     private static let log = Logger(subsystem: "app.anixart.client", category: "release-tint")
 

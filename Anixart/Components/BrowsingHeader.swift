@@ -8,8 +8,9 @@ import SwiftUI
 struct BrowsingHeader: View {
     let onSettings: () -> Void
     var onSearch: (() -> Void)?
+    var iconTint: Color?
 
     var body: some View {
-        OverviewHeader(onSettings: onSettings, onSearch: onSearch)
+        OverviewHeader(onSettings: onSettings, onSearch: onSearch, iconTint: iconTint)
     }
 }

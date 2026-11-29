@@ -11,7 +11,7 @@ struct ProfileHeaderBackdrop: View {
     var extendsUnderBar: Bool
     @State private var wash: [Color] = []
 
-    private static let height: CGFloat = 190
+    private static let height: CGFloat = 142
     private static let reach: CGFloat = 130
 
     var body: some View {
@@ -24,11 +24,19 @@ struct ProfileHeaderBackdrop: View {
                             image.resizable().scaledToFill()
                         } placeholder: { Rectangle().fill(.quaternary) }
                     } else {
-                        ZStack {
-                            Color.black
-                            LinearGradient(colors: [(wash.first ?? PosterTint.neutral.top).opacity(0.55),
-                                                    (wash.last ?? PosterTint.neutral.bottom).opacity(0.22)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                        // Android: a dark base of the avatar's main colour, lit from the
+                        // top-left corner and, softer, from the bottom-right one.
+                        GeometryReader { geometry in
+                            let reach = max(geometry.size.width, geometry.size.height)
+                            let main = wash.first ?? PosterTint.neutral.top
+                            ZStack {
+                                Color.black
+                                main.opacity(0.24)
+                                RadialGradient(colors: [main.opacity(0.36), .clear], center: .topLeading,
+                                               startRadius: 0, endRadius: reach * 0.75)
+                                RadialGradient(colors: [(wash.last ?? main).opacity(0.24), .clear], center: .bottomTrailing,
+                                               startRadius: 0, endRadius: reach * 0.7)
+                            }
                         }
                     }
                 }
@@ -40,11 +48,11 @@ struct ProfileHeaderBackdrop: View {
             .task(id: avatarURL) {
                 guard coverURL == nil, let avatarURL,
                       let thumbnail = await ImageLoader.shared.image(for: avatarURL, pixelSize: 64) else { return }
-                // The most vivid hue (the blue of blue hair), then that of the right edge.
-                let main = PosterColorExtractor.dominantAccent(of: thumbnail)
-                let side = PosterColorExtractor.dominantAccent(of: thumbnail, in: PosterColorExtractor.rightEdge)
+                // The hue that covers most of the picture (blue hair outweighs the pinks
+                // around it); skin and warm backgrounds count for less.
+                let main = PosterColorExtractor.widestHue(of: thumbnail)
                 let average = PosterColorExtractor.tint(of: thumbnail)
-                wash = [main ?? average.top, side ?? main ?? average.bottom]
+                wash = [main ?? average.top, main ?? average.bottom]
             }
     }
 }

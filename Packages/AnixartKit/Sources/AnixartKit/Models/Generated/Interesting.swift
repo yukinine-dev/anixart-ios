@@ -9,6 +9,8 @@ public struct Interesting: Codable, Hashable, Sendable, Identifiable {
     public var description: String?
     public var id: Int
     public var image: String?
+    /// A short looping film of the banner, when the server has one.
+    public var imageAnimation: String?
     public var title: String?
     public var type: Int?
     public var isHidden: Bool?
@@ -18,8 +20,9 @@ public struct Interesting: Codable, Hashable, Sendable, Identifiable {
         case description
         case id
         case image
+        case imageAnimation = "image_animation"
         case title
         case type
-        case isHidden
+        case isHidden = "is_hidden"
     }
 }
