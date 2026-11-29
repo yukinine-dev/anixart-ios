@@ -77,10 +77,12 @@ struct CustomFilterTabView: View {
     private func list(for filter: CustomTabFilter) -> some View {
         List {
             if let model = currentModel, model.filter == filter.filterRequest {
-                PaginatedContent(
+                ReleasePaginatedContent(
                     paginator: model.paginator,
                     emptyTitle: "Ничего не найдено",
-                    emptyMessage: "К сожалению, не удалось ничего найти по заданным фильтрам"
+                    emptyMessage: "К сожалению, не удалось ничего найти по заданным фильтрам",
+                    onOpen: { opened = $0 },
+                    onActions: { listTarget = $0 }
                 ) { release in
                     ReleaseListRow(release: release) { listTarget = release }
                         .onTapGesture { opened = release }

@@ -208,10 +208,13 @@ struct BookmarkReleaseList: View {
                 if let error = model.actionError {
                     Text(error).font(.ax(.subheadline)).foregroundStyle(.red)
                 }
-                PaginatedContent(
+                ReleasePaginatedContent(
                     paginator: model.paginator,
                     emptyTitle: emptyTitle,
-                    emptyMessage: emptyMessage
+                    emptyMessage: emptyMessage,
+                    onOpen: { opened = $0 },
+                    onActions: { actionTarget = $0 },
+                    allowsCards: kind != .history
                 ) { release in
                     ReleaseListRow(release: release, style: .plain, showsWatchHistory: kind == .history) { actionTarget = release }
                     .onTapGesture { opened = release }

@@ -149,10 +149,35 @@ struct DeviceDataSettingsView: View {
     @State private var usedBytes = 0
     @State private var confirmsClear = false
     @State private var isBusy = false
+    @State private var showsImport = false
+    @State private var showsExport = false
+
+    private func transferRow(_ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ax(.body)).foregroundStyle(.primary)
+                Text(detail).font(.ax(.subheadline)).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                Text("Управление закладками").font(.ax(.subheadline, .semibold)).foregroundStyle(.secondary).padding(.leading, 8)
+                VStack(spacing: GroupedCard.spacing) {
+                    SettingsPageCard(position: .first) {
+                        transferRow("Импорт закладок", "Загрузить закладки в приложение со сторонних ресурсов") { showsImport = true }
+                    }
+                    SettingsPageCard(position: .last) {
+                        transferRow("Экспорт закладок", "Выгрузить закладки из приложения отдельным файлом на свое устройство") { showsExport = true }
+                    }
+                }
+                .padding(.bottom, 14)
                 Text("Кэш").font(.ax(.subheadline, .semibold)).foregroundStyle(.secondary).padding(.leading, 8)
                 VStack(spacing: GroupedCard.spacing) {
                     SettingsPageCard(position: .first) {
@@ -192,6 +217,8 @@ struct DeviceDataSettingsView: View {
             .padding()
         }
         .navigationTitle("Данные и память").navigationBarTitleDisplayMode(.inline)
+        .popupSheet(isPresented: $showsImport) { BookmarkImportSheet() }
+        .popupSheet(isPresented: $showsExport) { BookmarkExportSheet() }
         .disabled(isBusy)
         .task { usedBytes = await ImageLoader.shared.cacheUsage() }
         .confirmationDialog("Очистить кэш изображений?", isPresented: $confirmsClear, titleVisibility: .visible) {

@@ -130,6 +130,32 @@ struct DeviceAppearanceSettingsView: View {
     @AppStorage(DeviceAppearancePreferenceKey.bannerAutoplay) private var bannerAutoplay = true
     @AppStorage(DeviceAppearancePreferenceKey.showsSocialLinks) private var showsSocialLinks = true
     @State private var home = HomePreferences()
+    @AppStorage(ReleaseDisplayStyle.storageKey) private var releaseDisplay = ReleaseDisplayStyle.list.rawValue
+
+    private var releaseDisplayPicker: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Вид отображения релизов").font(.ax(.body))
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(ReleaseDisplayStyle.allCases) { style in
+                    let isSelected = releaseDisplay == style.rawValue
+                    Button { releaseDisplay = style.rawValue } label: {
+                        VStack(spacing: 8) {
+                            Image(systemName: style == .list ? "list.bullet" : "square.grid.3x2")
+                                .font(.system(size: 30))
+                                .frame(width: 92, height: 108)
+                                .background(Color.primary.opacity(isSelected ? 0.14 : 0.05),
+                                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0.25), lineWidth: isSelected ? 2.5 : 1))
+                            Text(style.title).font(.ax(.footnote, isSelected ? .semibold : .regular))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
+    }
 
     private static let themes: [AppVisualTheme] = [.original, .accented, .monet]
     private static let launchTabs = [("home", "Главная"), ("discover", "Обзор"), ("bookmarks", "Закладки"), ("feed", "Лента")]
@@ -141,6 +167,9 @@ struct DeviceAppearanceSettingsView: View {
                     SettingsPageCard(position: .first) { themePicker }
                     SettingsPageCard(position: .last) { accentPicker }
                 }
+                SettingsPageCard(position: .first) { AppIconPicker() }
+                    .padding(.bottom, -21)
+                SettingsPageCard(position: .last) { releaseDisplayPicker }
                 SettingsPageCard {
                     HStack {
                         Text("Шрифт").font(.ax(.body))
@@ -261,6 +290,68 @@ struct DeviceAppearanceSettingsView: View {
                     .accessibilityAddTraits(choice == selected ? .isSelected : [])
                 }
             }
+        }
+    }
+}
+
+/// «Иконка приложения»: the four icons of the Android app.
+@MainActor
+private struct AppIconPicker: View {
+    private struct Choice: Identifiable {
+        /// Nil is the icon the app is installed with.
+        let iconName: String?
+        let preview: String
+        let title: String
+        var id: String { preview }
+    }
+
+    private static let choices = [
+        Choice(iconName: nil, preview: "IconPreviewMain", title: "Основная"),
+        Choice(iconName: "AppIconClassic", preview: "IconPreviewClassic", title: "Классика"),
+        Choice(iconName: "AppIconDream", preview: "IconPreviewDream", title: "Мечта"),
+        Choice(iconName: "AppIconRime", preview: "IconPreviewRime", title: "Иней")
+    ]
+
+    @State private var current = UIApplication.shared.alternateIconName
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Иконка приложения").font(.ax(.body))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(Self.choices) { choice in
+                        let isSelected = current == choice.iconName
+                        Button { Task { await select(choice.iconName) } } label: {
+                            VStack(spacing: 8) {
+                                Image(choice.preview).resizable().scaledToFit()
+                                    .frame(width: 68, height: 68)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .padding(4)
+                                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0.2), lineWidth: isSelected ? 2.5 : 1))
+                                Text(choice.title).font(.ax(.footnote, isSelected ? .semibold : .regular))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!UIApplication.shared.supportsAlternateIcons)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .limitedRowOverscroll()
+            }
+            if let failure { Text(failure).font(.ax(.footnote)).foregroundStyle(.red) }
+        }
+    }
+
+    private func select(_ name: String?) async {
+        guard name != current else { return }
+        failure = nil
+        do {
+            try await UIApplication.shared.setAlternateIconName(name)
+            current = name
+        } catch {
+            failure = "Не удалось сменить иконку: \(error.localizedDescription)"
         }
     }
 }

@@ -26,10 +26,12 @@ struct HomeTabListView: View {
     var body: some View {
         List {
             if let model = currentModel {
-                PaginatedContent(
+                ReleasePaginatedContent(
                     paginator: model.paginator,
                     emptyTitle: "Пока ничего нет",
-                    emptyMessage: "В этой вкладке нет релизов"
+                    emptyMessage: "В этой вкладке нет релизов",
+                    onOpen: { opened = $0 },
+                    onActions: { listTarget = $0 }
                 ) { release in
                     // A tap gesture rather than a NavigationLink wrapper: the row has
                     // its own overflow button, and a Button nested inside a link's

@@ -60,7 +60,7 @@ struct SettingsView: View {
                              kind: .destination({ AnyView(DownloadsView()) })),
             SettingsRowModel(icon: "paintpalette.fill", title: "Внешний вид", subtitle: "Тема, акцент, шрифт, вкладки по умолчанию",
                              kind: .destination({ AnyView(DeviceAppearanceSettingsView()) })),
-            SettingsRowModel(icon: "internaldrive.fill", title: "Данные и память", subtitle: "Кэш изображений и его очистка",
+            SettingsRowModel(icon: "internaldrive.fill", title: "Данные и память", subtitle: "Импорт и экспорт закладок, кэш",
                              kind: .destination({ AnyView(DeviceDataSettingsView()) })),
             SettingsRowModel(icon: "waveform", title: "Вибро-отклик", subtitle: "Сила и события, которые откликаются",
                              kind: .destination({ AnyView(DeviceHapticsSettingsView()) })),
