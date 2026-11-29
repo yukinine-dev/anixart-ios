@@ -44,7 +44,7 @@ final class BrowsingContractTests: XCTestCase {
                      #"{"id":999,"type":1,"action":"-71"}"#,
                      #"{"id":999,"type":1,"action":"999999999999999999999999"}"#,
                      #"{"id":999,"type":3,"action":"not-an-id"}"#,
-                     #"{"id":999,"type":1,"action":"71","isHidden":true}"#,
+                     #"{"id":999,"type":1,"action":"71","is_hidden":true}"#,
                      #"{"id":999,"action":"71"}"#] {
             XCTAssertNil(try decode(Interesting.self, json).destination, json)
         }
