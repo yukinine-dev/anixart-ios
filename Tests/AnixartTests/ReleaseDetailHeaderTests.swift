@@ -7,8 +7,8 @@ import AnixartKit
 final class ReleaseDetailHeaderTests: XCTestCase {
     @MainActor
     func testDetailRestoresTheLargePosterNotAListThumbnail() {
-        // The Android page draws the poster at about 60% of the screen width.
-        XCTAssertEqual(ReleaseDetailHeader.posterHeight, 372)
+        // A large poster as on the Android page, not a list thumbnail.
+        XCTAssertEqual(ReleaseDetailHeader.posterHeight, 336)
         XCTAssertGreaterThan(ReleaseDetailHeader.backdropHeight, ReleaseDetailHeader.posterHeight)
     }
 
