@@ -184,10 +184,12 @@ struct ProfileArticleView: View {
     @ViewBuilder
     private func inlineComments(_ article: Article) -> some View {
         // As on Android: a band closes the record, then the comments continue the same page.
-        Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 8).padding(.horizontal, -20)
+        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 8).padding(.horizontal, -20)
         HStack(spacing: 8) {
-            Text("Комментарии").font(.ax(.title3, .semibold))
-            Text(Format.count(article.commentCount)).font(.ax(.subheadline)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Комментарии").font(.ax(.title3, .semibold))
+                Text("Популярные и актуальные").font(.ax(.subheadline)).foregroundStyle(.secondary)
+            }
             Spacer(minLength: 0)
             NavigationLink("Показать все") {
                 ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: article.id), viewer: viewer,

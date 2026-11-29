@@ -127,6 +127,12 @@ struct FeedArticleRow: View {
 
     private var header: some View {
         HStack(spacing: 12) {
+            // Android marks the pinned record of a profile before the avatar.
+            if article.isPinned == true, isCard {
+                Image(systemName: "pin.fill").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(45))
+                    .accessibilityLabel("Закреплено")
+            }
             if let source = article.channel {
                 let channel = actions.channel(source)
                 NavigationLink(value: FeedRouteContext(route: FeedChannelNavigation.route(for: channel), viewer: actions.viewer)) {
@@ -147,9 +153,6 @@ struct FeedArticleRow: View {
                     }.foregroundStyle(.primary).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 Spacer(minLength: 0)
-                if article.isPinned == true, isCard {
-                    Label("Закреплено", systemImage: "pin.fill").font(.ax(.caption)).foregroundStyle(.secondary)
-                }
                 if !isCard, channel.isSubscribed != true {
                     FeedSubscribeButton(channel: channel, actions: actions)
                 } else if !isCard, actions.blogRequestsSent.contains(channel.id) {

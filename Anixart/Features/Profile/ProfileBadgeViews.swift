@@ -390,9 +390,10 @@ struct ProfileBadgeDetailSheet: View {
                         .padding(16)
                         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 28))
                         .overlay(RoundedRectangle(cornerRadius: 28).stroke(.quaternary))
-                    Text(ProfileBadgeStyle.rarityTitle(current.rarity)).font(.ax(.caption, .medium))
+                    Text(ProfileBadgeStyle.rarityTitle(current.rarity)).font(.ax(.caption, .semibold))
+                        .foregroundStyle(ProfileBadgeStyle.color(current.rarity))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        .background(ProfileBadgeStyle.color(current.rarity).opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
                     Text(current.name ?? "Значок").font(.ax(.title, .bold)).multilineTextAlignment(.center)
                     if let description = current.description, !description.isEmpty {
                         Text(description).font(.ax(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -433,6 +434,17 @@ struct ProfileBadgeDetailSheet: View {
             // Held at the bottom, so it never scrolls out of reach.
             .safeAreaInset(edge: .bottom) {
                 if viewer == env.session.viewerKey, let primaryAction { primaryButton(primaryAction) }
+                // Nothing to do with someone else's badge: Android keeps a wide «Закрыть».
+                else {
+                    Button { dismiss() } label: {
+                        Text("Закрыть").font(.ax(.headline)).foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Color.primary.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 24).padding(.vertical, 12)
+                    .background(Theme.popupBackground)
+                }
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)

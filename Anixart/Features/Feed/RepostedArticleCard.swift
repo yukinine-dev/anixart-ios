@@ -1,8 +1,9 @@
 import SwiftUI
 import AnixartKit
 
-/// The original record inside a repost, as Android shows it: its author, date and
-/// beginning in a framed card. The caller makes the whole card a link to it.
+/// The original record inside a repost, as Android shows it: no frame, a forward arrow
+/// beside the original author and date, then its beginning. The caller makes the whole
+/// block a link to it.
 @MainActor
 struct RepostedArticleCard: View {
     @Environment(AppEnvironment.self) private var env
@@ -30,8 +31,9 @@ struct RepostedArticleCard: View {
                 if blocks.count > 3 {
                     Text("Показать ещё").font(.ax(.subheadline, .medium))
                 }
-            } else if article?.isDeleted == true {
-                Text("Запись удалена").font(.ax(.subheadline)).foregroundStyle(.secondary)
+            } else if let article, article.isDeleted == true {
+                header(article)
+                Text("Запись удалена").font(.ax(.subheadline)).italic().foregroundStyle(.secondary)
             } else if failed {
                 Text("Не удалось загрузить исходную запись. Нажмите, чтобы открыть её.")
                     .font(.ax(.subheadline)).foregroundStyle(.secondary)
@@ -42,20 +44,21 @@ struct RepostedArticleCard: View {
         // The pictures and inline links must not take the tap from the card.
         .allowsHitTesting(false)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.18)))
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(Rectangle())
         .task(id: articleID) { await load() }
     }
 
     private func header(_ article: Article) -> some View {
         HStack(spacing: 10) {
-            Avatar(url: AnixartURL.image(article.channel?.avatar ?? article.author?.avatar), size: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(article.channel?.title ?? article.author?.login ?? "Запись")
-                    .font(.ax(.subheadline, .semibold)).lineLimit(1)
-                Text(ProfileDate.dateTime(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
-            }
+            Image(systemName: "arrowshape.turn.up.right").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                .padding(.leading, 6)
+                .accessibilityLabel("Репост записи")
+            Avatar(url: AnixartURL.image(article.channel?.avatar ?? article.author?.avatar), size: 28)
+            Text(article.channel?.title ?? article.author?.login ?? "Запись")
+                .font(.ax(.subheadline, .semibold)).lineLimit(1)
+            CommentAuthorBadge(url: article.channel?.badgeUrl, type: article.channel?.badgeType,
+                               name: article.channel?.badgeName)
+            Text(ProfileDate.dateTime(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 
