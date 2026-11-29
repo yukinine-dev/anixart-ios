@@ -82,7 +82,7 @@ struct ReleaseListRow: View {
                 // Home only: an unreleased title reads «Анонс ? эп» and carries a
                 // «скоро» chip, as on Android. The catalogue lists keep their badges.
                 if showsAnnouncementMark, release.isAnnouncement {
-                    Text("скоро")
+                    Text(ReleaseWording.airDate(release.airedOnDate) ?? "скоро")
                         .font(.ax(.subheadline))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 14)

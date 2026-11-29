@@ -13,7 +13,7 @@ struct FeedArticleRow: View {
     var showsAbsoluteDate = false
     /// On a profile each record is a rounded card of its own.
     var isCard = false
-    @State private var showsMore = false
+    @State private var confirmsHide = false
     @State private var gallery: ProfileGalleryPresentation?
     @State private var report: ProfileReportPresentation?
     /// Previewed blocks whose text really is cut off, as measured on screen.
@@ -29,20 +29,11 @@ struct FeedArticleRow: View {
                 Text("Запись удалена").font(.ax(.subheadline)).foregroundStyle(.secondary).padding(.horizontal, 16)
             } else {
                 ForEach(Array(blocks.prefix(3).enumerated()), id: \.offset) { offset, block in
-                    ProfileArticleBlockView(block: block, articleID: article.id, onOpenMedia: { index in
-                        let preceding = ProfileArticleMedia.urls(in: Array(blocks.prefix(offset))).count
-                        gallery = ProfileGalleryPresentation(urls: ProfileArticleMedia.urls(in: blocks), initialIndex: preceding + index)
-                    })
-                    .modifier(RecordBlockPreview(block: block, articleID: article.id) { isCut in
-                        if isCut { cutBlocks.insert(offset) } else { cutBlocks.remove(offset) }
-                    })
-                    .padding(.horizontal, block.type == "media" ? 0 : 16)
+                    previewBlock(block, at: offset)
                 }
                 if let repost = article.repostArticle, let originalID = repost.id, originalID != article.id {
                     NavigationLink(value: FeedRouteContext(route: repost.value.map(FeedRoute.article) ?? .articleID(originalID), viewer: actions.viewer)) {
-                        Label(repost.value?.isDeleted == true ? "Запись удалена" : "Открыть исходную запись", systemImage: "arrowshape.turn.up.left")
-                            .font(.ax(.subheadline)).frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                        RepostedArticleCard(articleID: originalID, preloaded: repost.value, viewer: actions.viewer)
                     }.buttonStyle(.plain).padding(.horizontal, 16)
                 }
                 if blocks.count > 3 || !cutBlocks.isEmpty {
@@ -61,24 +52,44 @@ struct FeedArticleRow: View {
                         .disabled(actions.pendingArticles.contains(article.id))
                 }
             }
-            if !isCard { Rectangle().fill(Color.primary.opacity(0.05)).frame(height: 8) }
         }
-        .padding(.top, 16)
-        .padding(.bottom, isCard ? 16 : 0)
-        .background {
-            if isCard {
-                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.primary.opacity(0.08))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: isCard ? 24 : 0, style: .continuous))
-        .padding(.horizontal, isCard ? 8 : 0)
-        .popupSheet(isPresented: $showsMore) { FeedArticleMoreSheet(source: article, actions: actions) }
+        .padding(.vertical, 16)
+        // Every record is a rounded card of its own.
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.bottom, isCard ? 0 : 8)
+        .confirmationDialog("Скрыть запись?", isPresented: $confirmsHide, titleVisibility: .visible) {
+            Button("Скрыть запись", role: .destructive) { Task { _ = await actions.hideArticle(article) } }
+            Button("Отмена", role: .cancel) { }
+        } message: { Text("Запись перестанет отображаться в ленте, а также в поиске. Вы уверены, что хотите скрыть запись?") }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
-        .onChange(of: env.session.viewerKey) { _, current in if actions.viewer != current { showsMore = false; gallery = nil } }
+        .onChange(of: env.session.viewerKey) { _, current in if actions.viewer != current { confirmsHide = false; gallery = nil } }
     }
 
-    /// The five entries Android offers for a record on a profile.
+    /// A text block opens the record when tapped; pictures keep their own tap.
+    @ViewBuilder
+    private func previewBlock(_ block: ArticleBlock, at offset: Int) -> some View {
+        let content = ProfileArticleBlockView(block: block, articleID: article.id, onOpenMedia: { index in
+            let preceding = ProfileArticleMedia.urls(in: Array(blocks.prefix(offset))).count
+            gallery = ProfileGalleryPresentation(urls: ProfileArticleMedia.urls(in: blocks), initialIndex: preceding + index)
+        })
+        .modifier(RecordBlockPreview(block: block, articleID: article.id) { isCut in
+            if isCut { cutBlocks.insert(offset) } else { cutBlocks.remove(offset) }
+        })
+        if ["paragraph", "header", "quote", "list"].contains(block.type) {
+            NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
+                content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+        } else {
+            content.padding(.horizontal, block.type == "media" ? 0 : 16)
+        }
+    }
+
+    /// The six entries of a record's menu, and no others.
     private var cardMenu: some View {
         Menu {
             NavigationLink(value: FeedRouteContext(route: .voters(article.id), viewer: actions.viewer)) {
@@ -94,6 +105,7 @@ struct FeedArticleRow: View {
                 Label("Скопировать ссылку", systemImage: "doc.on.doc")
             }
             if article.isDeleted != true, let account = actions.viewer.account {
+                Button { confirmsHide = true } label: { Label("Скрыть запись", systemImage: "eye.slash") }
                 Button(role: .destructive) {
                     report = ProfileReportPresentation(kind: .article, entityID: article.id,
                                                        title: "Запись из канала \(article.channel?.title ?? "пользователя")",
@@ -147,13 +159,7 @@ struct FeedArticleRow: View {
                 Text("Запись").font(.ax(.headline))
                 Spacer()
             }
-            if isCard {
-                cardMenu
-            } else {
-                Button { showsMore = true } label: {
-                    Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Действия с записью").disabled(!actions.hasCurrentViewer)
-            }
+            cardMenu
         }
     }
 
@@ -254,75 +260,3 @@ private struct RecordBlockHeights: PreferenceKey {
     }
 }
 
-@MainActor
-private struct FeedArticleMoreSheet: View {
-    @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismiss) private var dismiss
-    let source: Article
-    let actions: FeedActionsModel
-    @State private var confirmsHide = false
-    @State private var confirmsChannelHide = false
-    @State private var confirmsUnsubscribe = false
-    @State private var report: ProfileReportPresentation?
-
-    private var article: Article { actions.article(source) }
-    private var channel: Channel? { article.channel.map { actions.channel($0) } }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ProfileViewerNotice(viewer: actions.viewer)
-                if actions.hasCurrentViewer {
-                    Section {
-                        NavigationLink("Открыть запись", value: FeedRouteContext(route: .article(article), viewer: actions.viewer))
-                        NavigationLink("Оценили", value: FeedRouteContext(route: .voters(article.id), viewer: actions.viewer))
-                        NavigationLink("Репостнули", value: FeedRouteContext(route: .reposts(article.id), viewer: actions.viewer))
-                        ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)")) {
-                            Label("Поделиться", systemImage: "square.and.arrow.up")
-                        }
-                        Button("Скопировать ссылку") { UIPasteboard.general.url = AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(article.id)") }
-                    }
-                    if let channel {
-                        Section {
-                            NavigationLink("Информация о канале", value: FeedRouteContext(route: .channel(channel), viewer: actions.viewer))
-                            if channel.isSubscribed == true {
-                                if channel.isBlog == true {
-                                    NavigationLink("Управлять подпиской в профиле автора", value: FeedRouteContext(route: FeedChannelNavigation.route(for: channel), viewer: actions.viewer))
-                                } else { Button("Отписаться") { confirmsUnsubscribe = true } }
-                            } else { FeedSubscribeButton(channel: channel, actions: actions) }
-                            if actions.viewer.account != nil { Button(channel.isBlog == true ? "Скрыть блог из ленты" : "Скрыть канал") { confirmsChannelHide = true } }
-                        }.disabled(actions.pendingChannels.contains(channel.id))
-                    }
-                    if article.isDeleted != true, let account = actions.viewer.account {
-                        Section {
-                            Button("Скрыть запись") { confirmsHide = true }
-                            Button("Пожаловаться", role: .destructive) {
-                                report = ProfileReportPresentation(kind: .article, entityID: article.id,
-                                                                   title: "Запись из канала \(channel?.title ?? "пользователя")", account: account)
-                            }
-                        }.disabled(actions.pendingArticles.contains(article.id))
-                    }
-                    if let error = actions.errorMessage { Text(error).font(.ax(.subheadline)).foregroundStyle(.red) }
-                }
-            }
-            .navigationTitle("Действия с записью").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
-            .navigationDestination(for: FeedRouteContext.self) { FeedDestinationView(context: $0, actions: actions) }
-        }
-        .presentationDetents([.medium, .large])
-        .popupSheet(item: $report) { ProfileReportView(target: $0) }
-        .confirmationDialog("Скрыть запись?", isPresented: $confirmsHide, titleVisibility: .visible) {
-            Button("Скрыть запись", role: .destructive) { Task { if await actions.hideArticle(article) { dismiss() } } }
-            Button("Отмена", role: .cancel) { }
-        } message: { Text("Запись перестанет отображаться в ленте, а также в поиске. Вы уверены, что хотите скрыть запись?") }
-        .confirmationDialog(channel?.isBlog == true ? "Скрыть блог?" : "Скрыть канал?", isPresented: $confirmsChannelHide, titleVisibility: .visible) {
-            if let channel { Button("Скрыть", role: .destructive) { Task { if await actions.hideChannel(channel) { dismiss() } } } }
-            Button("Отмена", role: .cancel) { }
-        } message: { Text("Записи перестанут отображаться в ленте и поиске. Действие можно отменить в настройках профиля.") }
-        .confirmationDialog("Отписаться?", isPresented: $confirmsUnsubscribe, titleVisibility: .visible) {
-            if let channel { Button("Отписаться") { Task { _ = await actions.subscribe(channel, enabled: false) } } }
-            Button("Отмена", role: .cancel) { }
-        }
-        .onChange(of: env.session.viewerKey) { _, current in if current != actions.viewer { report = nil; dismiss() } }
-    }
-}

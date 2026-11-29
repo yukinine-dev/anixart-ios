@@ -36,6 +36,10 @@ struct OwnProfileContent: View {
 /// Six interchangeable sections, followed by the same watch activity on every tab.
 @MainActor
 struct ProfileView: View {
+    @State private var writeRequest = 0
+    @State private var writeButtonShown = false
+    /// True while the top of the page is on screen, before any scrolling.
+    @State private var pageTopShown = true
     @Environment(AppEnvironment.self) private var env
     @Environment(\.appThemePalette) private var palette
 
@@ -129,12 +133,14 @@ struct ProfileView: View {
                         .padding(.top, 12)
                         .padding(.bottom, 16)
                     }
-                    // The tabs sit on their own rounded sheet.
-                    .background(Color.primary.opacity(0.06))
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous))
+                    // The tabs sit on their own rounded sheet, grey enough that the black
+                    // pill of the open tab stands out.
+                    .background(Color.primary.opacity(0.11))
+                    .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
                     ProfileBlogSection(profile: profile, channel: model.blog, viewer: model.viewerKey,
                                        errorMessage: model.blogErrorMessage, retry: { await load(force: true) },
-                                       refreshID: refreshID)
+                                       refreshID: refreshID, writeRequest: writeRequest,
+                                       onButtonVisibility: { writeButtonShown = $0 })
                 }
                 .padding(.bottom, Theme.Spacing.section)
             } else if isLoading || model.viewerKey != env.session.viewerKey && errorMessage == nil {
@@ -158,6 +164,19 @@ struct ProfileView: View {
                 } label: { Image(systemName: "magnifyingglass") }
                 .accessibilityLabel("Поиск пользователей")
                 .disabled(!hasCurrentViewer)
+            }
+        }
+        // «Написать» moves to the top bar once its button has scrolled away.
+        .toolbar {
+            if ownsProfile, !pageTopShown, !writeButtonShown, profile != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { writeRequest += 1 } label: {
+                        Label("Написать", systemImage: "pencil").labelStyle(.titleAndIcon)
+                            .font(.ax(.subheadline, .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(height: 36)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+                }
             }
         }
         // The header colours run under the bar, which stays clear and untitled as on Android.
@@ -245,6 +264,9 @@ struct ProfileView: View {
     private func identity(_ profile: Profile) -> some View {
         VStack(spacing: 0) {
             ProfileHeaderBackdrop(coverURL: coverURL, avatarURL: profile.avatarURL, extendsUnderBar: true)
+                .background(alignment: .top) {
+                    ScreenVisibilityProbe { pageTopShown = $0 }.frame(height: 1).offset(y: 130)
+                }
             VStack(spacing: 8) {
             ProfileAvatarControl(profile: profile, isOwnProfile: ownsProfile) { command in
                 performAvatarCommand(command, profile: profile)
@@ -319,7 +341,12 @@ struct ProfileView: View {
             // Roles the server gives some accounts (SMM, studios and the like).
             if let roles = profile.roles?.filter({ !($0.name ?? "").isEmpty }), !roles.isEmpty {
                 let chips = HStack(spacing: 8) {
-                    ForEach(roles) { role in ProfileRoleChip(name: role.name ?? "", hex: role.color) }
+                    ForEach(roles) { role in
+                        NavigationLink {
+                            RoleUsersView(roleID: role.id, roleName: role.name ?? "", viewer: model.viewerKey)
+                        } label: { ProfileRoleChip(name: role.name ?? "", hex: role.color) }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 16)
                 ViewThatFits(in: .horizontal) {
@@ -738,7 +765,7 @@ struct ProfileView: View {
 }
 
 /// A neutral pill with a dot in the role's colour.
-private struct ProfileRoleChip: View {
+struct ProfileRoleChip: View {
     let name: String
     let hex: String?
 
@@ -864,10 +891,12 @@ struct ProfileStatisticsSection: View {
 
     private func numberCard(_ value: String, _ caption: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(value).font(.ax(.title, .semibold)).monospacedDigit().lineLimit(2).minimumScaleFactor(0.7)
+            Text(value).font(.ax(.title2, .semibold)).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
             Text(caption).font(.ax(.subheadline)).foregroundStyle(.secondary)
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .groupedCard(.middle)
     }

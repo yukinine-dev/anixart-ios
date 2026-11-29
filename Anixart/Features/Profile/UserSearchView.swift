@@ -30,6 +30,7 @@ struct UserSearchView: View {
     @State private var opened: Profile?
     @AppStorage(UserSearchHistory.key) private var history = ""
     @FocusState private var isFocused: Bool
+    @State private var voice: VoiceSearchModel?
 
     init(viewer: ProfileViewerKey? = nil) { _viewer = State(initialValue: viewer) }
 
@@ -47,7 +48,12 @@ struct UserSearchView: View {
                     .submitLabel(.search)
                     .focused($isFocused)
                     .onSubmit { history = UserSearchHistory.adding(query, to: history) }
-                if !query.isEmpty {
+                if query.isEmpty {
+                    Button { startVoice() } label: {
+                        Image(systemName: "mic").font(.ax(.title3)).frame(width: 40, height: 44)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Голосовой поиск")
+                } else {
                     Button { query = "" } label: {
                         Image(systemName: "xmark").frame(width: 40, height: 44)
                     }
@@ -76,6 +82,11 @@ struct UserSearchView: View {
             .listStyle(.plain)
         }
         .toolbar(.hidden, for: .navigationBar)
+        .popupSheet(isPresented: Binding(get: { voice != nil }, set: { if !$0 { stopVoice() } })) {
+            if let voice {
+                VoiceSearchSheet(model: voice, onCancel: { stopVoice() }, onRetry: { Task { await voice.start() } })
+            }
+        }
         .navigationDestination(item: $opened) { ProfileView(profileID: $0.id, viewer: viewer) }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
@@ -87,7 +98,7 @@ struct UserSearchView: View {
             paginator = nil
             query = ""
         }
-        .onDisappear { searchTask?.cancel() }
+        .onDisappear { searchTask?.cancel(); stopVoice() }
         // Debounced so typing does not fire a request per keystroke.
         .onChange(of: query) { _, new in
             searchTask?.cancel()
@@ -108,6 +119,26 @@ struct UserSearchView: View {
                 await fresh.loadFirstPageIfNeeded()
             }
         }
+    }
+
+    private func startVoice() {
+        guard voice == nil, let viewer, viewer == env.session.viewerKey else { return }
+        isFocused = false
+        let session = env.session
+        let model = VoiceSearchModel(service: SystemVoiceInputService(),
+                                     isContextCurrent: { session.viewerKey == viewer },
+                                     onText: { text in
+            query = text
+            history = UserSearchHistory.adding(text, to: history)
+            stopVoice()
+        })
+        voice = model
+        Task { await model.start() }
+    }
+
+    private func stopVoice() {
+        voice?.cancel()
+        voice = nil
     }
 
     @ViewBuilder

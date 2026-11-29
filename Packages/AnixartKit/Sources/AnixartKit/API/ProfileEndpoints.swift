@@ -15,6 +15,11 @@ public enum ProfileEndpoints {
         Endpoint(path: "profile/social/\(id)")
     }
 
+    /// Everyone who carries a role.
+    public static func roleMembers(roleID: Int, page: Int) -> Endpoint<PageableResponse<Profile>> {
+        Endpoint(path: "role/all/\(page)/\(roleID)")
+    }
+
     public static func friends(of profileID: Int, page: Int) -> Endpoint<PageableResponse<Profile>> {
         Endpoint(path: "profile/friend/all/\(profileID)/\(page)")
     }

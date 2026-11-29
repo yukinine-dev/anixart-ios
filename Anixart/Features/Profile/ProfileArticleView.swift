@@ -19,6 +19,8 @@ struct ProfileArticleView: View {
     @State private var votingComments = Set<Int>()
     @State private var actionError: String?
     @State private var barHidden = false
+    @State private var confirmsHide = false
+    @Environment(\.dismiss) private var dismiss
 
     init(articleID: Int, preloaded: Article? = nil, viewer: ProfileViewerKey? = nil) {
         self.articleID = articleID
@@ -52,10 +54,9 @@ struct ProfileArticleView: View {
                             NavigationLink {
                                 ProfileArticleView(articleID: originalID, preloaded: repost.value, viewer: viewer)
                             } label: {
-                                Label(repost.value?.isDeleted == true ? "Запись удалена" : "Открыть исходную запись", systemImage: "arrow.2.squarepath")
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                                RepostedArticleCard(articleID: originalID, preloaded: repost.value, viewer: viewer)
                             }
+                            .buttonStyle(.plain)
                         }
                         articleActions(article)
                         inlineComments(article)
@@ -91,6 +92,10 @@ struct ProfileArticleView: View {
             if let viewer { ProfileArticleRepostsView(articleID: articleID, viewer: viewer) }
         }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .confirmationDialog("Скрыть запись?", isPresented: $confirmsHide, titleVisibility: .visible) {
+            Button("Скрыть запись", role: .destructive) { Task { await hide() } }
+            Button("Отмена", role: .cancel) { }
+        } message: { Text("Запись перестанет отображаться в ленте, а также в поиске. Вы уверены, что хотите скрыть запись?") }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
         .refreshable { await load() }
         .task {
@@ -103,6 +108,16 @@ struct ProfileArticleView: View {
                 resource.reset(); comments.reset(); composer.invalidate(for: current)
                 report = nil; gallery = nil; showsVoters = false; showsReposts = false; actionError = nil
             }
+        }
+    }
+
+    private func hide() async {
+        guard actionsEnabled, let account = viewer?.account else { return }
+        do {
+            try await env.session.sendConfirmedAccountRequest(ArticleEndpoints.hide(id: articleID), for: account)
+            dismiss()
+        } catch {
+            if !ProfileRequestFailure.isCancellation(error) { actionError = Paginator<Article>.message(for: error) }
         }
     }
 
@@ -282,6 +297,7 @@ struct ProfileArticleView: View {
                 Label("Скопировать ссылку", systemImage: "doc.on.doc")
             }
             if article?.isDeleted != true, let account = viewer?.account {
+                Button { confirmsHide = true } label: { Label("Скрыть запись", systemImage: "eye.slash") }
                 Button(role: .destructive) {
                     report = ProfileReportPresentation(kind: .article, entityID: articleID,
                                                        title: "Запись из канала \(article?.channel?.title ?? "пользователя")", account: account)

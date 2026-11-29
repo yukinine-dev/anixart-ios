@@ -101,8 +101,10 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The glass floats over the page; the inset keeps the end of a page above it.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // The glass floats over the page. Room for it is added to every section's
+        // navigation stack (`marksTabRoot`): a SwiftUI inset out here does not reach
+        // the pages inside one.
+        .overlay(alignment: .bottom) {
             if !isKeyboardShown {
                 BottomBar(selection: $selection, hidesLabels: hidesTabLabels,
                           showsSearch: !coveredRoots.contains(selection),

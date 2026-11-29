@@ -156,35 +156,38 @@ struct ProfileAllListsButton: View {
 
 struct ProfileWatchChart: View {
     let points: [ProfileWatchDynamics]
-    private var maximum: Int { points.map { max(0, $0.count ?? 0) }.max() ?? 0 }
+    /// Ten days in a row up to yesterday, the ones without views included.
+    private var days: [WatchDays.Day] {
+        WatchDays.last(10, points: points.map { (timestamp: $0.timestamp ?? 0, count: $0.count ?? 0) },
+                       now: Date(), calendar: .current)
+    }
+    private var maximum: Int { days.map(\.count).max() ?? 0 }
     /// All zeros need no tall plot; the card grows once something was watched.
     private var plotHeight: CGFloat { maximum == 0 ? 14 : 116 }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
-            ForEach(Array(points.suffix(10).enumerated()), id: \.offset) { _, point in
-                let count = max(0, point.count ?? 0)
+            ForEach(days, id: \.date) { day in
+                let count = day.count
                 VStack(spacing: 6) {
                     Text("\(count)").font(.ax(.footnote, .medium)).foregroundStyle(.secondary)
                     UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8)
                         .fill(Color.primary.opacity(0.85))
                         .frame(width: 22, height: max(10, plotHeight * CGFloat(count) / CGFloat(max(1, maximum))))
-                    Text(dayLabel(point))
+                    Text(dayLabel(day.date))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(dayLabel(point)): просмотрено \(count) серий")
+                .accessibilityLabel("\(dayLabel(day.date)): просмотрено \(count) серий")
             }
         }
         .padding(.horizontal, 12)
     }
 
-    private func dayLabel(_ point: ProfileWatchDynamics) -> String {
-        guard let timestamp = point.timestamp, timestamp > 0 else { return point.day.map(String.init) ?? "—" }
-        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
-        return date.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(Locale(identifier: "ru_RU")))
+    private func dayLabel(_ date: Date) -> String {
+        date.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(Locale(identifier: "ru_RU")))
     }
 }
 

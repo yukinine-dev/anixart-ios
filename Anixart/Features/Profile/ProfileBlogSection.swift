@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AnixartKit
 
 @MainActor
@@ -15,9 +16,18 @@ struct ProfileBlogSection: View {
     /// The same votes, reposts and record menu the feed has.
     @State private var actions: FeedActionsModel?
     @State private var showsEditor = false
+    /// Grows when «Написать» in the top bar is tapped.
+    var writeRequest = 0
+    var onButtonVisibility: ((Bool) -> Void)?
     @State private var showsUpgradeDialog = false
 
     private var ownsProfile: Bool { viewer == env.session.viewerKey && viewer?.account?.profileID == profile.id }
+
+    private func write() {
+        let minimum = ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles)
+        if ProfileBlogEntryPolicy.requiresUpgrade(profile: profile, channel: channel, minimum: minimum) { showsUpgradeDialog = true }
+        else if viewer?.account != nil { showsEditor = true }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -36,11 +46,7 @@ struct ProfileBlogSection: View {
                         .font(.ax(.body)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 28)
                 }
-                Button {
-                    let minimum = ProfileCapabilities.minimumBlogReputation(toggles: env.session.toggles)
-                    if ProfileBlogEntryPolicy.requiresUpgrade(profile: profile, channel: channel, minimum: minimum) { showsUpgradeDialog = true }
-                    else if viewer?.account != nil { showsEditor = true }
-                } label: {
+                Button { write() } label: {
                     Label("Написать", systemImage: "pencil")
                         .font(.ax(.headline)).foregroundStyle(.primary)
                         .padding(.horizontal, 28).padding(.vertical, 18)
@@ -49,9 +55,11 @@ struct ProfileBlogSection: View {
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal)
+                .background { ScreenVisibilityProbe { onButtonVisibility?($0) } }
             }
         }
         .padding(.top, 24)
+        .onChange(of: writeRequest) { _, _ in write() }
         .task(id: channel?.id) {
             articles = nil
             guard let channel, channel.isDeleted != true, let viewer, viewer == env.session.viewerKey else { return }
@@ -96,5 +104,21 @@ struct ProfileBlogSection: View {
         var result = article
         result.channel = channel
         return result
+    }
+}
+
+/// Tells whether the view it sits behind is on screen, between the top bar and the
+/// bottom one.
+struct ScreenVisibilityProbe: View {
+    let report: (Bool) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let frame = geometry.frame(in: .global)
+            let shown = frame.maxY > 110 && frame.minY < UIScreen.main.bounds.height - 90
+            Color.clear
+                .onAppear { report(shown) }
+                .onChange(of: shown) { _, value in report(value) }
+        }
     }
 }

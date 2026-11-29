@@ -7,6 +7,8 @@ import UIKit
 /// Before iOS 26 the glass is a blurred material.
 @MainActor
 struct BottomBar: View {
+    /// What the bar covers above the home indicator: the 58 pt search circle and its margins.
+    static let height: CGFloat = 66
     @Binding var selection: RootView.Tab
     let hidesLabels: Bool
     /// False on pushed pages, where Android takes the search button away.
@@ -115,8 +117,46 @@ private struct TabRootMarker: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { report?.set(true) }
-            .onDisappear { report?.set(false) }
+            .background { TabRootProbe(report: report).frame(width: 0, height: 0) }
+    }
+}
+
+/// Sits on the first page of a section. It gives the whole stack the room the bar covers,
+/// and reports when that page starts to leave or come back: UIKit says so as the
+/// transition begins, where `onDisappear` speaks only after it.
+private struct TabRootProbe: UIViewControllerRepresentable {
+    let report: TabRootReport?
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.report = report
+        controller.makeRoom()
+    }
+
+    final class Controller: UIViewController {
+        var report: TabRootReport?
+
+        func makeRoom() {
+            guard let navigation = navigationController,
+                  navigation.additionalSafeAreaInsets.bottom != BottomBar.height else { return }
+            navigation.additionalSafeAreaInsets.bottom = BottomBar.height
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            makeRoom()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            makeRoom()
+            report?.set(true)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            report?.set(false)
+        }
     }
 }
 

@@ -70,7 +70,7 @@ final class ProfileBadgesModel {
         guard canEdit, response?.profile?.id == account.profileID,
               viewer == account.viewerKey, session.accountKey == account, badge.id > 0 else { return false }
         let current = self.badge(id: badge.id, fallback: badge)
-        guard (action == .remove ? selectedID == badge.id : current.isOwned == true) else { return false }
+        guard (action == .remove ? selectedID == badge.id : current.isOwned != false) else { return false }
         if action == .pin, !showcased.contains(where: { $0.id == badge.id }),
            showcased.count >= ProfileEditorRules.showcaseLimit {
             errorMessage = "Можно закрепить не более трёх значков. Сначала открепите один из них."
@@ -340,7 +340,8 @@ enum ProfileBadgeDetailEntry: Equatable, Sendable {
         // The header's Change action is navigation, not a claim or selection.
         // Flat installed badges need not carry isOwned for this read-only route.
         if self == .installedHeader { return .change }
-        guard badge.isOwned == true else { return nil }
+        // The lists of the own profile do not always say `is_owned`; only «no» hides the button.
+        guard badge.isOwned != false else { return nil }
         return isSelected ? .remove : .select
     }
 }
@@ -437,7 +438,7 @@ struct ProfileBadgeDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    if ownsProfile, current.isOwned == true {
+                    if ownsProfile, current.isOwned != false {
                         Button { Task { await apply(isPinned ? .unpin : .pin) } } label: {
                             Image(systemName: isPinned ? "pin.fill" : "pin")
                         }

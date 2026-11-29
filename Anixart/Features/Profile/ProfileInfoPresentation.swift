@@ -56,6 +56,8 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
     let title: String
     let width: CGFloat
     let info: () -> Info
+    /// Measured so that the sheet ends where its rows do.
+    @State private var contentHeight: CGFloat = 0
 
     init(presentation: Binding<ProfileInfoPresentation?>, source: ProfileInfoPresentation.Source,
          title: String, width: CGFloat, info: @escaping () -> Info) {
@@ -88,6 +90,13 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
                     ScrollView {
                         info()
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                GeometryReader { geometry in
+                                    Color.clear
+                                        .onAppear { contentHeight = geometry.size.height }
+                                        .onChange(of: geometry.size.height) { _, height in contentHeight = height }
+                                }
+                            }
                             .padding(20)
                             .frame(maxWidth: 600)
                             .frame(maxWidth: .infinity)
@@ -102,11 +111,19 @@ private struct ProfileInfoPresentationModifier<Info: View>: ViewModifier {
                         }
                     }
                 }
-                .presentationDetents(ProfileInfoPresentationPolicy.sheetDetents(
-                    vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
+                .presentationDetents(sheetDetents)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Theme.popupBackground)
             }
+    }
+
+    /// The contacts sheet is as tall as its rows plus the title bar; the rest keep the
+    /// usual heights.
+    private var sheetDetents: Set<PresentationDetent> {
+        if source == .contacts, contentHeight > 0, verticalSizeClass != .compact, dynamicTypeSize < .xxLarge {
+            return [.height(contentHeight + 40 + 64), .large]
+        }
+        return ProfileInfoPresentationPolicy.sheetDetents(vertical: verticalSizeClass, dynamicType: dynamicTypeSize)
     }
 
     private func popoverContent(_ item: ProfileInfoPresentation) -> some View {

@@ -195,7 +195,10 @@ struct ReleaseDetailView: View {
             noteBlock(release)
 
             if let description = release.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
-                ReleaseExpandableText(text: description, lineLimit: 3, isExpanded: $isDescriptionExpanded,
+                ReleaseExpandableText(text: description.replacingOccurrences(
+                    of: "\\n([ \\t\\r\\u00A0\\u200B]*\\n){2,}", with: "\n\n", options: .regularExpression)
+                    .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200B}"))),
+                                      lineLimit: 3, isExpanded: $isDescriptionExpanded,
                                       onExpand: { expandDescription(fromKeyboard: $0) })
                     .padding(.horizontal)
                     .padding(.top, Theme.Spacing.section)
@@ -816,7 +819,7 @@ struct ReleaseDetailView: View {
             HStack {
                 Text("В списках у людей").font(.ax(.title3, .semibold))
                 Spacer()
-                Text(Format.count(distribution.reduce(0) { $0 + $1.count })).font(.ax(.title3)).foregroundStyle(.secondary)
+                Text(ReleaseWording.listCount(distribution.reduce(0) { $0 + $1.count })).font(.ax(.title3)).foregroundStyle(.secondary)
             }
 
             GeometryReader { geometry in
@@ -838,9 +841,16 @@ struct ReleaseDetailView: View {
             // completed on the left; on hold and dropped on the right.
             let counts = distribution.reduce(into: [ProfileListStatus: Int]()) { $0[$1.status] = $1.count }
             Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 9) {
-                GridRow { legendItem(.watching, counts); legendItem(.holdOn, counts) }
-                GridRow { legendItem(.plan, counts); legendItem(.dropped, counts) }
-                GridRow { legendItem(.completed, counts); Color.clear.frame(width: 1, height: 1) }
+                // Read left to right, line by line: watching, planned, completed, on
+                // hold, dropped, with no gap where a list is left out.
+                let shown = distribution.map(\.status).filter { (counts[$0] ?? 0) > 0 }
+                ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { index in
+                    GridRow {
+                        legendItem(shown[index], counts)
+                        if index + 1 < shown.count { legendItem(shown[index + 1], counts) }
+                        else { Color.clear.frame(width: 1, height: 1) }
+                    }
+                }
             }
         }
         .padding(20)
@@ -873,7 +883,7 @@ struct ReleaseDetailView: View {
             HStack(spacing: 8) {
                 Circle().fill(Theme.listColor(status)).frame(width: 13, height: 13)
                 Text(status.title).font(.ax(fixed: 14.5)).foregroundStyle(.secondary).lineLimit(1)
-                Text(Format.count(count)).font(.ax(fixed: 14.5, .semibold)).monospacedDigit().lineLimit(1)
+                Text(ReleaseWording.listCount(count)).font(.ax(fixed: 14.5, .semibold)).monospacedDigit().lineLimit(1)
             }
         } else {
             Color.clear.frame(width: 1, height: 1)
@@ -1252,11 +1262,13 @@ struct VoteHistogram: View {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.primary.opacity(0.18))
-                            Capsule()
+                            // The share itself, clipped by the track: a score nobody gave
+                            // draws nothing and a rare one only a sliver, as on Android.
+                            Rectangle()
                                 .fill(Color.primary.opacity(0.88))
-                                .frame(width: max(geometry.size.height,
-                                                  geometry.size.width * CGFloat(row.count) / CGFloat(total)))
+                                .frame(width: geometry.size.width * CGFloat(row.count) / CGFloat(total))
                         }
+                        .clipShape(Capsule())
                     }
                     .frame(height: 11)
                 }
