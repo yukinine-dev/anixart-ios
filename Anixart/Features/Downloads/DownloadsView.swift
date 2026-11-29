@@ -52,22 +52,33 @@ struct DownloadsView: View {
                 }
             }
             Section {
-                Picker("Качество", selection: $quality) {
-                    Text("Наилучшее").tag(0)
-                    Text("1080p").tag(1080)
-                    Text("720p").tag(720)
+                Picker("Качество загрузки", selection: $quality) {
+                    Text("Максимально доступное").tag(0)
+                    // No picture is one line tall, so this always ends at the lowest one.
+                    Text("Минимально доступное").tag(1)
+                    Text("360p").tag(360)
                     Text("480p").tag(480)
+                    Text("720p").tag(720)
+                    Text("1080p").tag(1080)
+                    Text("1440p").tag(1440)
+                    Text("2160p").tag(2160)
                 }
-                Toggle("Только по Wi-Fi", isOn: $wifiOnly)
+                Toggle(isOn: $wifiOnly) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Только по Wi-Fi")
+                        Text("В мобильной сети загрузка дождётся Wi-Fi").font(.ax(.caption)).foregroundStyle(.secondary)
+                    }
+                }
             } header: {
-                Text("Настройки")
+                Text("Загрузка видео")
             } footer: {
                 Text("Смена параметра «Только по Wi-Fi» действует после перезапуска приложения. Серии хранятся в самом приложении.")
             }
-            if !center.records.isEmpty {
-                Section {
-                    Button("Удалить все загрузки", role: .destructive) { confirmsClear = true }
-                }
+            Section {
+                Button("Удалить все загрузки", role: .destructive) { confirmsClear = true }
+                    .disabled(center.records.isEmpty)
+            } footer: {
+                if center.records.isEmpty { Text("Загрузок нет") }
             }
         }
         .settingsCardStyle()

@@ -125,7 +125,7 @@ struct ReleasePlaybackButton: View {
     var viewer: ProfileViewerKey?
     @State private var isShowingEpisodes = false
     @State private var isShowingRestriction = false
-    @AppStorage(DeviceAppearancePreferenceKey.continueWatching) private var continuesFromLast = true
+    @AppStorage(PlaybackPreferenceKey.continuesFromLast) private var continuesFromLast = true
 
     /// «Продолжить 5 серию» when the viewer is mid-release and the setting is on.
     private var resumeEpisode: Int? {
@@ -142,7 +142,7 @@ struct ReleasePlaybackButton: View {
 
     private var title: String {
         if let resumeEpisode { return "Продолжить \(resumeEpisode) серию" }
-        return release.continueWatchingText == nil ? "Смотреть" : "Продолжить"
+        return !continuesFromLast || release.continueWatchingText == nil ? "Смотреть" : "Продолжить"
     }
 
     var body: some View {

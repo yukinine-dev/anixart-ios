@@ -143,10 +143,21 @@ struct AppThemePalette: Equatable {
 /// the same look: dark, on black.
 enum AppearanceMigration {
     static func run(_ defaults: UserDefaults = .standard) {
+        splitContinueSetting(defaults)
         guard defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme) == AppVisualTheme.oled.rawValue else { return }
         defaults.set(AppVisualTheme.original.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
         defaults.set(AppColorSchemePreference.dark.rawValue, forKey: DeviceAppearancePreferenceKey.colorScheme)
         defaults.set(true, forKey: DeviceAppearancePreferenceKey.deepBlack)
+    }
+
+    /// Runs once: later the two switches live their own lives.
+    private static func splitContinueSetting(_ defaults: UserDefaults) {
+        let done = "playback.continuesFromLast.split"
+        guard !defaults.bool(forKey: done) else { return }
+        defaults.set(true, forKey: done)
+        if let shared = defaults.object(forKey: DeviceAppearancePreferenceKey.continueWatching) as? Bool {
+            defaults.set(shared, forKey: PlaybackPreferenceKey.continuesFromLast)
+        }
     }
 }
 

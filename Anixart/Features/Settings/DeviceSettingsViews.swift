@@ -25,6 +25,9 @@ enum PlaybackPreferenceKey {
     static let smartSkip = "playback.smartSkip"
     /// The built-in player holds landscape; off lets it follow the device.
     static let landscapeOnly = "playback.landscapeOnly"
+    /// «Смотреть» turns into «Продолжить N серию». Separate from the «Продолжить
+    /// просмотр» card, as on Android.
+    static let continuesFromLast = "playback.continuesFromLast"
 }
 
 enum AppColorSchemePreference: String, CaseIterable, Identifiable {
@@ -66,6 +69,7 @@ struct DevicePlaybackSettingsView: View {
     @AppStorage(PlaybackPreferenceKey.remembersPerRelease) private var remembersPerRelease = true
     @AppStorage(PlaybackPreferenceKey.smartSkip) private var smartSkip = true
     @AppStorage(PlaybackPreferenceKey.landscapeOnly) private var landscapeOnly = true
+    @AppStorage(PlaybackPreferenceKey.continuesFromLast) private var continuesFromLast = true
     private var player: Binding<String> {
         Binding(get: { preferences.alwaysAsk ? "ask" : preferences.choice.rawValue }, set: { value in
             if value == "ask" { preferences.save(choice: preferences.choice, alwaysAsk: true) }
@@ -112,6 +116,9 @@ struct DevicePlaybackSettingsView: View {
                 Toggle("Умный пропуск заставки", isOn: $smartSkip)
             } footer: { Text("Автопереход открывает следующую серию, когда текущая досмотрена до конца (встроенный плеер). Скорость и качество запоминаются для каждого релиза. Кнопка пропуска заставки появляется там, где вы пропускали её в прошлый раз, а в первый раз — в первые две с половиной минуты.") }
             Section {
+                Toggle("Продолжать с прошлого просмотра", isOn: $continuesFromLast)
+            } footer: { Text("Кнопка «Смотреть» становится «Продолжить», пока серия не досмотрена.") }
+            Section {
                 Toggle("Горизонтальное положение", isOn: $landscapeOnly)
             } footer: { Text("Во встроенном плеере разрешить только горизонтальное положение.") }
             Section("Перемотка опенинга") {
@@ -142,21 +149,49 @@ struct DeviceDataSettingsView: View {
     @State private var usedBytes = 0
     @State private var confirmsClear = false
     @State private var isBusy = false
+
     var body: some View {
-        Form {
-            Section("Кэш изображений") {
-                LabeledContent("Использовано", value: ByteCountFormatter.string(fromByteCount: Int64(usedBytes), countStyle: .file))
-                LabeledContent("Лимит", value: "\(Int(limit)) МБ")
-                Slider(value: $limit, in: 128...Double(ImageCacheSettings.maximumLimitMB), step: 128)
-                Button("Сохранить лимит") { Task {
-                    await ImageLoader.shared.setCacheLimit(mebibytes: Int(limit))
-                    usedBytes = await ImageLoader.shared.cacheUsage()
-                } }
-                Button("Очистить кэш изображений", role: .destructive) { confirmsClear = true }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Кэш").font(.ax(.subheadline, .semibold)).foregroundStyle(.secondary).padding(.leading, 8)
+                VStack(spacing: GroupedCard.spacing) {
+                    SettingsPageCard(position: .first) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(ByteCountFormatter.string(fromByteCount: Int64(usedBytes), countStyle: .memory))
+                                    .font(.ax(.title, .semibold)).monospacedDigit()
+                                Text("из \(Int(limit)) МБ").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: min(1, Double(usedBytes) / max(1, limit * 1_048_576)))
+                            Text("Изображения").font(.ax(.caption)).foregroundStyle(.secondary)
+                        }
+                    }
+                    SettingsPageCard(position: .middle) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Размер кэша изображений").font(.ax(.body))
+                            Text("\(Int(limit)) МБ").font(.ax(.subheadline)).foregroundStyle(.secondary).monospacedDigit()
+                            Slider(value: $limit, in: 128...Double(ImageCacheSettings.maximumLimitMB), step: 128) { editing in
+                                guard !editing else { return }
+                                Task {
+                                    await ImageLoader.shared.setCacheLimit(mebibytes: Int(limit))
+                                    usedBytes = await ImageLoader.shared.cacheUsage()
+                                }
+                            }
+                            .accessibilityLabel("Размер кэша изображений")
+                        }
+                    }
+                    SettingsPageCard(position: .last) {
+                        Button { confirmsClear = true } label: {
+                            Text("Очистить кэш").font(.ax(.body)).foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
+            .padding()
         }
-        .settingsCardStyle()
-        .navigationTitle("Управление данными").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Данные и память").navigationBarTitleDisplayMode(.inline)
         .disabled(isBusy)
         .task { usedBytes = await ImageLoader.shared.cacheUsage() }
         .confirmationDialog("Очистить кэш изображений?", isPresented: $confirmsClear, titleVisibility: .visible) {

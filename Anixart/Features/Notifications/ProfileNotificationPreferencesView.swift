@@ -36,7 +36,7 @@ struct ProfileNotificationPreferencesView: View {
                                    "Если кто-то комментирует записи в Вашем блоге", preferences, .last)
                         }
                         section("Уведомления о жалобах") {
-                            toggle(.reportProcess, "Получать уведомления",
+                            toggle(.reportProcess, "Получать Push-уведомления",
                                    "Если отправленная вами жалоба была обработана модератором", preferences, .single)
                         }
                         Text("Настройки сохраняются в Anixart. Доставка push-уведомлений на iOS пока не реализована.")
