@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import SwiftUI
 import UIKit
+import UserNotifications
 import AnixartKit
 
 /// The built-in player, laid out as the Android one: back, title and episode on
@@ -612,7 +613,8 @@ enum Orientation {
     }
 }
 
-/// The app delegate exists only to answer the orientation question.
+/// The app delegate answers the orientation question and takes the notification
+/// delegate, which has to be in place before launching ends.
 ///
 /// A SwiftUI app has no view controller of its own to override, and this is the
 /// one hook the system consults before the window's.
@@ -620,6 +622,16 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
     // Read and written on the main actor only -- UIKit asks on the main thread
     // and `Orientation.pin` is main-actor isolated.
     nonisolated(unsafe) static var mask: UIInterfaceOrientationMask = .all
+
+    private let notificationDelegate = LocalNotificationDelegate()
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+        return true
+    }
 
     func application(
         _ application: UIApplication,

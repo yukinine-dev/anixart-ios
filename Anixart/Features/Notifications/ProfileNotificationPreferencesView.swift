@@ -14,6 +14,7 @@ struct ProfileNotificationPreferencesView: View {
         ScrollView {
             ProfileAccountNotice(account: account)
             if let account, env.session.accountKey == account {
+                LocalNotificationsSection().padding([.horizontal, .top])
                 if let preferences = resource.value {
                     VStack(alignment: .leading, spacing: 24) {
                         episodes(preferences, account: account)
@@ -39,7 +40,7 @@ struct ProfileNotificationPreferencesView: View {
                             toggle(.reportProcess, "Получать Push-уведомления",
                                    "Если отправленная вами жалоба была обработана модератором", preferences, .single)
                         }
-                        Text("Настройки сохраняются в Anixart. Доставка push-уведомлений на iOS пока не реализована.")
+                        Text("Эти настройки сохраняются в Anixart и решают, о чём создаются уведомления.")
                             .font(.ax(.caption)).foregroundStyle(.secondary)
                         ProfileSaveError(message: errorMessage ?? resource.errorMessage)
                     }

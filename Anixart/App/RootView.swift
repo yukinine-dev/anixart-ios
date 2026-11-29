@@ -81,8 +81,12 @@ struct RootView: View {
         .fullScreenCover(isPresented: showsAuth) {
             SignInFlowView()
         }
+        .sheet(isPresented: showsTappedNotifications) {
+            NavigationStack { NotificationsView() }
+        }
         .onChange(of: env.session.isSignedIn) { _, signedIn in
             if signedIn { welcomeShown = true; return }
+            BackgroundNotifications.forgetAccount()
             // After signing out, once the pages under it have finished closing.
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -91,6 +95,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             ScreenDiagnostics.shared.setActive(phase == .active)
+            if phase == .background { BackgroundNotifications.schedule() }
             if phase == .active { ScreenDiagnostics.shared.snapshot("app became active", after: 2) }
         }
         .anixartAppearance()
@@ -109,6 +114,15 @@ struct RootView: View {
             env.session.isPresentingAuth = false
             env.session.asksBeforeSignIn = false
             welcomeShown = true
+        })
+    }
+
+    /// A tapped notification waits until there is an account and no sign-in page.
+    private var showsTappedNotifications: Binding<Bool> {
+        Binding(get: {
+            NotificationTapRoute.shared.isRequested && env.session.isSignedIn && !showsAuth.wrappedValue
+        }, set: { isShown in
+            if !isShown { NotificationTapRoute.shared.isRequested = false }
         })
     }
 

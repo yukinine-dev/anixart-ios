@@ -17,10 +17,15 @@ struct AnixartApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        // The background closure outlives this property, so it takes the object itself.
+        let shared = environment
+        return WindowGroup {
             AppLaunchView()
                 .environment(environment)
                 .anixartTypography()
+        }
+        .backgroundTask(.appRefresh(BackgroundNotifications.taskIdentifier)) {
+            await BackgroundNotifications.runInBackground(shared)
         }
     }
 }

@@ -85,7 +85,9 @@ public actor KeychainTokenStore: TokenStore {
               let data = item as? Data,
               let session = try? JSONDecoder().decode(StoredSession.self, from: data)
         else {
-            cached = .some(nil)
+            // Only «there is no item» is remembered. A locked keychain (a background
+            // run right after a restart) must be asked again later.
+            if status == errSecItemNotFound { cached = .some(nil) }
             return nil
         }
         let value = (session.token, session.profileID)

@@ -70,6 +70,10 @@ targets:
         # Playback continues when the screen locks, as in the Android app.
         UIBackgroundModes:
           - audio
+          # Now and then iOS wakes the app to check for new notifications.
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.anixart.client.notifications
         # Several video hostings still serve over plain HTTP. The web-content
         # exception covers the web player's WKWebView; AVFoundation is not
         # covered by it, which is why direct streams silently played nothing in
