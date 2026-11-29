@@ -14,6 +14,7 @@ struct FeedArticleRow: View {
     /// On a profile each record is a rounded card of its own.
     var isCard = false
     @State private var confirmsHide = false
+    @State private var showsPopularComment = false
     @State private var gallery: ProfileGalleryPresentation?
     @State private var report: ProfileReportPresentation?
     /// Previewed blocks whose text really is cut off, as measured on screen.
@@ -43,8 +44,16 @@ struct FeedArticleRow: View {
                     }.buttonStyle(.plain).padding(.horizontal, 16)
                 }
                 footer.padding(.horizontal, 16)
-                if let comment = article.popularComment, let message = comment.message, !message.isEmpty {
+                    .background {
+                        ScreenVisibilityProbe { shown in
+                            // The best comment slides in a moment after the record is reached.
+                            guard shown, !showsPopularComment else { return }
+                            withAnimation(.easeOut(duration: 0.45).delay(0.6)) { showsPopularComment = true }
+                        }
+                    }
+                if showsPopularComment, let comment = article.popularComment, let message = comment.message, !message.isEmpty {
                     popularComment(comment, message: message).padding(.horizontal, 16)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
                 if actions.articleRefreshNeeded.contains(article.id) {
                     Button("Повторить обновление записи") { Task { await actions.refreshArticle(id: article.id) } }
@@ -191,7 +200,8 @@ struct FeedArticleRow: View {
 
     /// The comment the server picked for this record: the avatar and the words.
     private func popularComment(_ comment: PopularComment, message: String) -> some View {
-        NavigationLink(value: FeedRouteContext(route: commentsRoute, viewer: actions.viewer)) {
+        // A tap anywhere on it opens the record, as on Android.
+        NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
             HStack(spacing: 12) {
                 Avatar(url: AnixartURL.image(comment.profile?.avatar), size: 32)
                 Text(message).font(.ax(.subheadline)).foregroundStyle(.primary).lineLimit(2)

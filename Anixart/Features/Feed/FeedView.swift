@@ -8,7 +8,9 @@ struct FeedView: View {
     @State private var model: FeedViewModel?
     @State private var selection: FeedTab = .fresh
     @State private var headerHidden = false
-    @State private var path: [FeedRouteContext] = []
+    /// A type-erased path: a path of feed routes only would silently ignore the other
+    /// links of the pages opened from here, comments among them.
+    @State private var path = NavigationPath()
     @State private var showsSearch = false
     @State private var showsSettings = false
     @State private var onlySubscribedManaged = false
@@ -61,7 +63,7 @@ struct FeedView: View {
             .onChange(of: model?.actions.membershipRevision) { _, revision in
                 if let revision, revision > 0 { Task { await model?.rebaseAfterMembershipChange() } }
             }
-            .onChange(of: env.session.viewerKey) { _, _ in path = []; showsSearch = false; selectionMotion.reset() }
+            .onChange(of: env.session.viewerKey) { _, _ in path = NavigationPath(); showsSearch = false; selectionMotion.reset() }
         }
     }
 

@@ -18,7 +18,6 @@ struct ProfileBlogSection: View {
     @State private var showsEditor = false
     /// Grows when «Написать» in the top bar is tapped.
     var writeRequest = 0
-    var onButtonVisibility: ((Bool) -> Void)?
     @State private var showsUpgradeDialog = false
 
     private var ownsProfile: Bool { viewer == env.session.viewerKey && viewer?.account?.profileID == profile.id }
@@ -46,16 +45,6 @@ struct ProfileBlogSection: View {
                         .font(.ax(.body)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 28)
                 }
-                Button { write() } label: {
-                    Label("Написать", systemImage: "pencil")
-                        .font(.ax(.headline)).foregroundStyle(.primary)
-                        .padding(.horizontal, 28).padding(.vertical, 18)
-                        .background(Theme.accent.opacity(0.28), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal)
-                .background { ScreenVisibilityProbe { onButtonVisibility?($0) } }
             }
         }
         .padding(.top, 24)

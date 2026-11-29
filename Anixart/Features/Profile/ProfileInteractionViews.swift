@@ -119,6 +119,7 @@ struct ProfileVotersView: View {
     let viewer: ProfileViewerKey
     @State private var filter: ProfileVoterFilter = .all
     @State private var paginator: Paginator<Profile>?
+    @State private var openedVoter: Profile?
 
     var body: some View {
         List {
@@ -135,13 +136,15 @@ struct ProfileVotersView: View {
                 }
                 .font(.ax(.subheadline))
                 PaginatedContent(paginator: paginator, emptyTitle: "Нет оценок") { profile in
-                    NavigationLink { ProfileView(profileID: profile.id, viewer: viewer) } label: {
-                        ProfileFriendRow(profile: profile)
-                    }
+                    Button { openedVoter = profile } label: { ProfileVoterRow(profile: profile) }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
             }
         }
         .listStyle(.plain)
+        .navigationDestination(item: $openedVoter) { ProfileView(profileID: $0.id, viewer: viewer) }
         .navigationTitle("Оценили")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -158,6 +161,39 @@ struct ProfileVotersView: View {
         }
         .refreshable { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { paginator = nil } }
+    }
+}
+
+/// One voter: the name in the colour of the vote and, instead of a chevron, the arrow
+/// they pressed. 2 is a vote for, 1 against.
+private struct ProfileVoterRow: View {
+    let profile: Profile
+
+    private var vote: CommentVote? { profile.vote.flatMap(CommentVote.init(rawValue:)) }
+    private var color: Color {
+        switch vote {
+        case .positive: return Theme.listColor(.watching)
+        case .negative: return Theme.listColor(.dropped)
+        case nil: return .primary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Avatar(url: profile.avatarURL, size: 48, isOnline: profile.isOnline == true)
+            HStack(spacing: 6) {
+                Text(profile.displayLogin).font(.ax(.body, .medium)).foregroundStyle(color).lineLimit(1)
+                if profile.isVerified == true { VerifiedMark(size: 18) }
+                CommentAuthorBadge(url: profile.badgeUrl, type: profile.badgeType, name: profile.badgeName)
+            }
+            Spacer(minLength: 0)
+            if let vote {
+                Image(systemName: vote == .positive ? "chevron.up" : "chevron.down")
+                    .font(.ax(.headline)).foregroundStyle(color)
+                    .accessibilityLabel(vote == .positive ? "Оценил положительно" : "Оценил отрицательно")
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 

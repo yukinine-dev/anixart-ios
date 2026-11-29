@@ -61,7 +61,7 @@ struct OverviewHeader: View {
 
     private var avatar: some View {
         NavigationLink { OwnProfileContent() } label: {
-            Avatar(url: env.session.profile?.avatarURL, size: 48)
+            Avatar(url: env.session.profile?.avatarURL, size: 38)
                 .overlay(alignment: .bottomTrailing) {
                     // A temporarily banned account shows a red mark on its avatar.
                     if env.session.profile?.isBanned == true {

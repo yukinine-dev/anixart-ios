@@ -70,7 +70,7 @@ struct AuthView: View {
         } catch {
             // 3 is `NOT_REGISTERED` of the Android `TelegramResponse`.
             if let apiError = error as? AnixartError, case .api(let code, _) = apiError, code == 3 {
-                errorMessage = "К этому Telegram не привязан профиль Anixart. Регистрация через Telegram пока не работает: создайте профиль по почте."
+                errorMessage = "К этому Telegram не привязан профиль Anixart. Войдите другим способом или создайте профиль по почте. Чтобы входить через Telegram, привяжите его в профиле."
             } else {
                 errorMessage = Paginator<Release>.message(for: error)
             }

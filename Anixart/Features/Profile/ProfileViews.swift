@@ -37,7 +37,6 @@ struct OwnProfileContent: View {
 @MainActor
 struct ProfileView: View {
     @State private var writeRequest = 0
-    @State private var writeButtonShown = false
     /// True while the top of the page is on screen, before any scrolling.
     @State private var pageTopShown = true
     @Environment(AppEnvironment.self) private var env
@@ -139,8 +138,7 @@ struct ProfileView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
                     ProfileBlogSection(profile: profile, channel: model.blog, viewer: model.viewerKey,
                                        errorMessage: model.blogErrorMessage, retry: { await load(force: true) },
-                                       refreshID: refreshID, writeRequest: writeRequest,
-                                       onButtonVisibility: { writeButtonShown = $0 })
+                                       refreshID: refreshID, writeRequest: writeRequest)
                 }
                 .padding(.bottom, Theme.Spacing.section)
             } else if isLoading || model.viewerKey != env.session.viewerKey && errorMessage == nil {
@@ -168,14 +166,16 @@ struct ProfileView: View {
         }
         // «Написать» moves to the top bar once its button has scrolled away.
         .toolbar {
-            if ownsProfile, !pageTopShown, !writeButtonShown, profile != nil {
+            if ownsProfile, !pageTopShown, profile != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { writeRequest += 1 } label: {
-                        Label("Написать", systemImage: "pencil").labelStyle(.titleAndIcon)
+                        Text("Написать")
                             .font(.ax(.subheadline, .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 36)
-                            .background(.black.opacity(0.45), in: Capsule())
+                            .fixedSize()
+                            .padding(.horizontal, 14).frame(height: 36)
+                            .background(.black.opacity(0.55), in: Capsule())
                     }
+                    .accessibilityLabel("Написать запись")
                 }
             }
         }
@@ -309,7 +309,8 @@ struct ProfileView: View {
                                            onOwnInfo: { identityInfo = nil; showsReputation = true })
                     Text("•").foregroundStyle(.secondary)
                 }
-                if ownsProfile {
+                if ownsProfile || profile.isOnline == true {
+                    // Online is said by the green dot on the avatar alone.
                     Text("на проекте с \(registered(profile) ?? "—")")
                         .font(.ax(.subheadline)).foregroundStyle(.secondary)
                 } else {
@@ -384,7 +385,6 @@ struct ProfileView: View {
 
     /// «в сети», or when the viewer was last there.
     private func onlineText(_ profile: Profile) -> String {
-        if profile.isOnline == true { return "в сети" }
         guard let seen = Format.commentDate(profile.lastActivityDate) else { return "не в сети" }
         return "был(а) в сети \(seen)"
     }

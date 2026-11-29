@@ -19,8 +19,7 @@ struct ProfileArticleView: View {
     @State private var votingComments = Set<Int>()
     @State private var actionError: String?
     @State private var barHidden = false
-    @State private var confirmsHide = false
-    @Environment(\.dismiss) private var dismiss
+    @State private var showsAllComments = false
 
     init(articleID: Int, preloaded: Article? = nil, viewer: ProfileViewerKey? = nil) {
         self.articleID = articleID
@@ -88,14 +87,15 @@ struct ProfileArticleView: View {
         .navigationDestination(isPresented: $showsVoters) {
             if let viewer { ProfileVotersView(source: .article(articleID), viewer: viewer) }
         }
+        .navigationDestination(isPresented: $showsAllComments) {
+            ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: articleID), viewer: viewer,
+                                          authorProfileID: article.flatMap { authorID($0) })
+        }
+        .opensAnixartLinks(viewer: viewer)
         .navigationDestination(isPresented: $showsReposts) {
             if let viewer { ProfileArticleRepostsView(articleID: articleID, viewer: viewer) }
         }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
-        .confirmationDialog("Скрыть запись?", isPresented: $confirmsHide, titleVisibility: .visible) {
-            Button("Скрыть запись", role: .destructive) { Task { await hide() } }
-            Button("Отмена", role: .cancel) { }
-        } message: { Text("Запись перестанет отображаться в ленте, а также в поиске. Вы уверены, что хотите скрыть запись?") }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
         .refreshable { await load() }
         .task {
@@ -108,16 +108,6 @@ struct ProfileArticleView: View {
                 resource.reset(); comments.reset(); composer.invalidate(for: current)
                 report = nil; gallery = nil; showsVoters = false; showsReposts = false; actionError = nil
             }
-        }
-    }
-
-    private func hide() async {
-        guard actionsEnabled, let account = viewer?.account else { return }
-        do {
-            try await env.session.sendConfirmedAccountRequest(ArticleEndpoints.hide(id: articleID), for: account)
-            dismiss()
-        } catch {
-            if !ProfileRequestFailure.isCancellation(error) { actionError = Paginator<Article>.message(for: error) }
         }
     }
 
@@ -145,10 +135,9 @@ struct ProfileArticleView: View {
                 }
             }
             HStack(spacing: 8) {
-                NavigationLink {
-                    ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: article.id), viewer: viewer,
-                                                  authorProfileID: authorID(article))
-                } label: { footerPill { Label(Format.count(article.commentCount), systemImage: "bubble.left") } }
+                Button { showsAllComments = true } label: {
+                    footerPill { Label(Format.count(article.commentCount), systemImage: "bubble.left") }
+                }
                 Button { showsReposts = true } label: {
                     footerPill { Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left") }
                 }
@@ -191,10 +180,8 @@ struct ProfileArticleView: View {
                 Text("Популярные и актуальные").font(.ax(.subheadline)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            NavigationLink("Показать все") {
-                ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: article.id), viewer: viewer,
-                                              authorProfileID: authorID(article))
-            }
+            Button("Показать все") { showsAllComments = true }
+            .buttonStyle(.plain).foregroundStyle(.tint)
             .font(.ax(.subheadline, .medium))
         }
         if let response = comments.value {
@@ -299,7 +286,6 @@ struct ProfileArticleView: View {
                 Label("Скопировать ссылку", systemImage: "doc.on.doc")
             }
             if article?.isDeleted != true, let account = viewer?.account {
-                Button { confirmsHide = true } label: { Label("Скрыть запись", systemImage: "eye.slash") }
                 Button(role: .destructive) {
                     report = ProfileReportPresentation(kind: .article, entityID: articleID,
                                                        title: "Запись из канала \(article?.channel?.title ?? "пользователя")", account: account)

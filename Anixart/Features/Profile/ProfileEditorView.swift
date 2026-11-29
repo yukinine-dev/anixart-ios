@@ -32,16 +32,29 @@ struct ProfileEditorView: View {
             if canEdit, let preferences {
                 VStack(alignment: .leading, spacing: 22) {
                     avatarHeader(preferences)
+                        .frame(maxWidth: .infinity)
+                        .background(alignment: .top) {
+                            // The same banner as on the profile: the avatar's colours.
+                            ProfileHeaderBackdrop(coverURL: nil, avatarURL: AnixartURL.image(preferences.avatar),
+                                                  extendsUnderBar: false)
+                                .padding(.horizontal, -16)
+                                .offset(y: -96)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.top, 56)
 
                     group(nil) {
-                        NavigationLink {
-                            ProfileStatusEditorView(initialStatus: preferences.status ?? "", account: account)
-                        } label: {
-                            row("Статус", preferences.status?.isEmpty == false ? preferences.status : "Расскажите немного о себе")
-                        }
-                        .editorCard(.first)
+                        ProfileInlineStatusField(initial: preferences.status ?? "", account: account) { await load() }
+                            .id(preferences.status ?? "")
+                            .editorCard(.first)
                         NavigationLink { ProfileBadgesView(profileID: profileID, selecting: true, viewer: account?.viewerKey) } label: {
-                            row("Значок", preferences.badge?.name ?? "Значок не установлен")
+                            HStack(spacing: 0) {
+                                if let badge = preferences.badge {
+                                    ProfileBadgeImage(badge: badge, size: 40).padding(.leading, 18)
+                                }
+                                row("Значок", preferences.badge?.name ?? "Значок не установлен")
+                            }
+                            .contentShape(Rectangle())
                         }
                         .editorCard(.middle)
                         NavigationLink { ProfileLoginEditorView(profileID: profileID, account: account) } label: {
@@ -55,7 +68,7 @@ struct ProfileEditorView: View {
                         NavigationLink {
                             ProfilePhotoEditorView(kind: .cover, profileID: profileID, account: account)
                         } label: {
-                            row("Обложка", preferences.channelId != nil ? "Обложка вашего блога" : "Для новой обложки нужен блог")
+                            row("Обложка", "Изображение в шапке профиля")
                         }
                         .editorCard(.last)
                     }
@@ -80,8 +93,8 @@ struct ProfileEditorView: View {
                             row("Заявки в друзья",
                                 FriendRequestPrivacy(rawValue: preferences.privacyFriendRequests ?? 0)?.title, chevron: false)
                         }
-                        .editorCard(preferences.isIncognito == nil ? .last : .middle)
-                        if let value = preferences.isIncognito {
+                        .editorCard(showsIncognito(preferences) ? .middle : .last)
+                        if showsIncognito(preferences), let value = preferences.isIncognito {
                             Toggle("Инкогнито", isOn: Binding(get: { resource.value?.isIncognito ?? value }, set: { desired in
                                 Task { await setIncognito(desired) }
                             }))
@@ -141,18 +154,29 @@ struct ProfileEditorView: View {
                     .disabled(!canEdit)
 
                     group(nil) {
-                        NavigationLink { ProfileDeletionView(account: account) } label: {
-                            row("Удаление аккаунта", "Запросить удаление или отменить ранее созданный запрос")
-                        }
-                        .editorCard(.first)
                         Button { confirmsSignOut = true } label: {
-                            Text("Выйти из аккаунта").font(.ax(.body)).foregroundStyle(.red)
+                            Text("Выйти из аккаунта").font(.ax(.body)).foregroundStyle(.primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 18).padding(.vertical, 18)
                                 .contentShape(Rectangle())
                         }
-                        .editorCard(.last)
+                        .editorCard(.first)
                         .disabled(isSaving)
+                        // On the button itself: iOS 26 draws the question beside whatever
+                        // carries it, and on the page it landed on «Удаление аккаунта».
+                        .confirmationDialog("Выход", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                            Button("Выйти", role: .destructive) { Task {
+                                guard let account, env.session.accountKey == account else { return }
+                                await env.session.signOut()
+                                dismiss()
+                            } }
+                            Button("Отмена", role: .cancel) { }
+                        } message: { Text("Вы уверены, что хотите выйти из своей учётной записи?") }
+                        NavigationLink { ProfileDeletionView(account: account) } label: {
+                            row("Удаление аккаунта", "Запросить удаление или отменить ранее созданный запрос")
+                                .foregroundStyle(.red)
+                        }
+                        .editorCard(.last)
                     }
                     .disabled(!canEdit)
                     ProfileSaveError(message: resource.errorMessage)
@@ -172,14 +196,6 @@ struct ProfileEditorView: View {
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset(); info.reset(); errorMessage = nil; confirmsSignOut = false; pendingUnbind = nil }
         }
-        .confirmationDialog("Выход", isPresented: $confirmsSignOut, titleVisibility: .visible) {
-            Button("Выйти", role: .destructive) { Task {
-                guard let account, env.session.accountKey == account else { return }
-                await env.session.signOut()
-                dismiss()
-            } }
-            Button("Отмена", role: .cancel) { }
-        } message: { Text("Вы уверены, что хотите выйти из аккаунта?") }
         .confirmationDialog("Отвязать сервис?", isPresented: Binding(get: { pendingUnbind != nil }, set: { if !$0 { pendingUnbind = nil } }), titleVisibility: .visible) {
             if let service = pendingUnbind { Button("Отвязать \(service.title)", role: .destructive) { Task { await unbind(service) } } }
             Button("Отмена", role: .cancel) { pendingUnbind = nil }
@@ -187,6 +203,11 @@ struct ProfileEditorView: View {
         .alert("Не удалось сохранить", isPresented: Binding(get: { preferences != nil && errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("Понятно", role: .cancel) { errorMessage = nil }
         } message: { Text(errorMessage ?? "") }
+    }
+
+    /// The switch is of use to privileged accounts only; Android shows it to no one else.
+    private func showsIncognito(_ preferences: ProfilePreferenceResponse) -> Bool {
+        preferences.isIncognito != nil && ProfileCapabilities.mayUseIncognito(privilegeLevel: info.value?.privilegeLevel)
     }
 
     /// The avatar with its camera button, as at the top of the Android screen.
@@ -282,6 +303,73 @@ struct ProfileEditorView: View {
             try await env.session.sendConfirmedAccountRequest(ProfilePreferenceEndpoints.editPrivacy(field, permission: value), for: account)
             await load()
             await env.session.refreshProfile(for: account)
+        } catch {
+            if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
+        }
+    }
+}
+
+/// The status edited in its own card: a check mark appears once the text differs.
+@MainActor
+private struct ProfileInlineStatusField: View {
+    @Environment(AppEnvironment.self) private var env
+    let initial: String
+    let account: ProfileAccountKey?
+    let onSaved: () async -> Void
+    @State private var draft: String
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @FocusState private var isFocused: Bool
+
+    init(initial: String, account: ProfileAccountKey?, onSaved: @escaping () async -> Void) {
+        self.initial = initial
+        self.account = account
+        self.onSaved = onSaved
+        _draft = State(initialValue: initial)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Статус").font(.ax(.subheadline)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                TextField("Расскажите немного о себе", text: $draft, axis: .vertical)
+                    .font(.ax(.body))
+                    .lineLimit(1...4)
+                    .focused($isFocused)
+                    .onChange(of: draft) { _, value in
+                        if !ProfileEditorRules.isValidStatus(value) { draft = ProfileEditorRules.limitedStatus(value) }
+                    }
+                if isSaving {
+                    ProgressView()
+                } else if draft != initial {
+                    Button { Task { await save() } } label: {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 24))
+                            .frame(width: 44, height: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Сохранить статус")
+                }
+            }
+            if isFocused {
+                Text("\(draft.utf16.count) / \(ProfileEditorRules.statusLimit)").font(.ax(.caption)).foregroundStyle(.tertiary)
+            }
+            if let errorMessage { Text(errorMessage).font(.ax(.caption)).foregroundStyle(.red) }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func save() async {
+        guard !isSaving, ProfileEditorRules.isValidStatus(draft), let account else { return }
+        let status = draft
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+        do {
+            try await env.session.sendConfirmedAccountRequest(ProfilePreferenceEndpoints.editStatus(status), for: account)
+            isFocused = false
+            await env.session.refreshProfile(for: account)
+            await onSaved()
         } catch {
             if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
         }
