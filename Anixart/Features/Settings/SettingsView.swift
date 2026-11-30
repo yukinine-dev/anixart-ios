@@ -93,8 +93,8 @@ struct SettingsView: View {
     private var diagnosticsRows: [SettingsRowModel] {
         [
             SettingsRowModel(icon: "doc.text.magnifyingglass", title: "Журнал диагностики",
-                             subtitle: "Отправить, если был чёрный экран",
-                             kind: .destination({ AnyView(ScreenLogView()) })),
+                             subtitle: "Кнопка жука и отправка логов после бага",
+                             kind: .destination({ AnyView(DiagnosticsSettingsView()) })),
             SettingsRowModel(icon: "stethoscope", title: "Проверить Kodik", subtitle: "Что отдаёт страница плеера на этом устройстве",
                              kind: .destination({ AnyView(KodikDiagnosticsView()) })),
             SettingsRowModel(icon: "arrow.left.arrow.right", title: "Совместимость запросов", subtitle: "Переключатели для поиска причины отказов сервера",
@@ -135,30 +135,5 @@ struct SettingsView: View {
         }
         .anixartAppearance()
         .onAppear { ScreenDiagnostics.shared.snapshot("settings opened") }
-    }
-}
-
-/// The black-screen log: what it holds and the button that shares it.
-@MainActor
-private struct ScreenLogView: View {
-    private let url = ScreenDiagnostics.shared.fileURL
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Если был чёрный экран, перезапустите приложение и отправьте этот файл. В нём только названия экранов, их размеры и отметки о зависаниях: ни ника, ни токена.")
-                    .font(.ax(.subheadline)).foregroundStyle(.secondary)
-                if FileManager.default.fileExists(atPath: url.path) {
-                    ShareLink(item: url) { Label("Отправить журнал", systemImage: "square.and.arrow.up") }
-                        .buttonStyle(.borderedProminent)
-                    Text(String(((try? String(contentsOf: url, encoding: .utf8)) ?? "").suffix(4_000)))
-                        .font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
-                } else {
-                    Text("Журнал пока пуст.").font(.ax(.subheadline))
-                }
-            }
-            .padding()
-        }
-        .navigationTitle("Журнал диагностики").navigationBarTitleDisplayMode(.inline)
     }
 }

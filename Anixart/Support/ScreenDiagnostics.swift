@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AnixartKit
 
 /// A small log for the «black screen» reports: what is on screen after the app returns
 /// and after settings open, and whether the main thread stopped answering. It holds
@@ -20,6 +21,7 @@ final class ScreenDiagnostics: @unchecked Sendable {
     private static let limit = 60_000
 
     func record(_ text: String) {
+        DiagnosticLog.shared.add(.screen, text)
         let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
         queue.async { [fileURL] in
             var log = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
@@ -70,23 +72,29 @@ final class ScreenDiagnostics: @unchecked Sendable {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-            var lines = ["\(event): windows \(windows.count)"]
-            for window in windows {
-                lines.append("  window \(type(of: window)) hidden=\(window.isHidden) alpha=\(window.alpha) key=\(window.isKeyWindow) level=\(window.windowLevel.rawValue) background=\(window.backgroundColor?.cgColor.alpha ?? 0) subviews=\(window.subviews.count)")
-                for view in window.subviews { lines.append("    top view " + Self.describe(view)) }
-                var controller = window.rootViewController
-                while let current = controller {
-                    let view = current.viewIfLoaded
-                    lines.append("    controller \(type(of: current)) " + (view.map(Self.describe) ?? "not loaded")
-                                 + " leaving=\(current.isBeingDismissed) arriving=\(current.isBeingPresented)")
-                    // What is inside the page on top: an empty page looks the same as a
-                    // shown one in the lines above.
-                    if current.presentedViewController == nil, let view { lines += Self.tree(view, depth: 1).prefix(80) }
-                    controller = current.presentedViewController
-                }
-            }
-            record(lines.joined(separator: "\n"))
+            record((["\(event):"] + Self.describe(windows: windows)).joined(separator: "\n"))
         }
+    }
+
+    /// The windows and what is presented in them, one line each.
+    @MainActor
+    static func describe(windows: [UIWindow]) -> [String] {
+        var lines = ["windows \(windows.count)"]
+        for window in windows {
+            lines.append("  window \(type(of: window)) hidden=\(window.isHidden) alpha=\(window.alpha) key=\(window.isKeyWindow) level=\(window.windowLevel.rawValue) background=\(window.backgroundColor?.cgColor.alpha ?? 0) subviews=\(window.subviews.count)")
+            for view in window.subviews { lines.append("    top view " + describe(view)) }
+            var controller = window.rootViewController
+            while let current = controller {
+                let view = current.viewIfLoaded
+                lines.append("    controller \(type(of: current)) " + (view.map { describe($0) } ?? "not loaded")
+                             + " leaving=\(current.isBeingDismissed) arriving=\(current.isBeingPresented)")
+                // What is inside the page on top: an empty page looks the same as a
+                // shown one in the lines above.
+                if current.presentedViewController == nil, let view { lines += tree(view, depth: 1).prefix(80) }
+                controller = current.presentedViewController
+            }
+        }
+        return lines
     }
 
     /// The views under `view`, a few levels down and not endlessly many.

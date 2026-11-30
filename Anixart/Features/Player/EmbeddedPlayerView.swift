@@ -636,7 +636,9 @@ enum Orientation {
             .compactMap({ $0 as? UIWindowScene })
             .first
         else { return }
-        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        for window in scene.windows {
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
     }
 
