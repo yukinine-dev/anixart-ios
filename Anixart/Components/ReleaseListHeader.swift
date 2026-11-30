@@ -33,7 +33,7 @@ struct ReleaseListHeader: View {
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
                     }
                     .font(.ax(.subheadline, .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 16)
                     .frame(height: 44)
                     .background(Color.primary.opacity(0.09), in: Capsule())
@@ -43,7 +43,7 @@ struct ReleaseListHeader: View {
             Button(action: onShuffle) {
                 Image(systemName: "shuffle")
                     .font(.system(size: 17))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .frame(width: 56, height: 44)
                     .background(Color.primary.opacity(0.09), in: Capsule())
             }

@@ -24,7 +24,7 @@ struct FeedChannelCarousel: View {
                             Text(actions.blogRequestsSent.contains(channel.id) ? "Заявка отправлена" : "Вы подписаны")
                                 .font(.ax(.caption)).foregroundStyle(.secondary).frame(minHeight: 44)
                         } else {
-                            FeedSubscribeButton(channel: channel, actions: actions)
+                            FeedSubscribeButton(channel: channel, actions: actions, filled: true)
                         }
                     }.frame(width: 120)
                 }
@@ -99,6 +99,8 @@ struct FeedSubscribeButton: View {
     let actions: FeedActionsModel
     /// The outlined square plus of the beta instead of the text button.
     var compact = false
+    /// The light button under a channel in the carousels.
+    var filled = false
     @State private var confirmsBlogRequest = false
 
     private var subscribe: some View {
@@ -113,6 +115,11 @@ struct FeedSubscribeButton: View {
                     .frame(width: 48, height: 48)
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary, lineWidth: 2))
                     .contentShape(Rectangle())
+            } else if filled {
+                Text("Подписаться").font(.ax(.subheadline, .medium))
+                    .foregroundStyle(Theme.popupBackground)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(Color.primary.opacity(0.88), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
                 Text("Подписаться")
             }
@@ -121,7 +128,7 @@ struct FeedSubscribeButton: View {
 
     var body: some View {
         Group {
-            if compact { subscribe.buttonStyle(.plain) }
+            if compact || filled { subscribe.buttonStyle(.plain) }
             else { subscribe.font(.ax(.caption, .medium)).buttonStyle(.bordered) }
         }
         .accessibilityLabel("Подписаться")

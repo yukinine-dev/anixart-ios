@@ -42,27 +42,22 @@ private struct ReleaseAccessGate: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if needsConfirmation {
-                VStack(spacing: 16) {
-                    Text("Материалы для взрослых · 18+").font(.ax(.headline))
-                    Button("Подтвердить возраст") { showsConfirmation = true }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(28)
+                // Empty under the dialog: its dimming is see-through.
+                Color.clear.frame(maxWidth: .infinity, minHeight: 1, maxHeight: .infinity)
             } else {
                 content
             }
         }
         .task(id: needsConfirmation) { showsConfirmation = needsConfirmation }
-        .fullScreenCover(isPresented: $showsConfirmation) {
+        // The dialog is closed first and the page after it. Closed without a yes, the
+        // page has nothing to show, so it goes too.
+        .fullScreenCover(isPresented: $showsConfirmation, onDismiss: { if needsConfirmation { dismiss() } }) {
             StickerDialog(
                 sticker: "sticker_4", title: "Возрастное ограничение",
                 message: "Для просмотра подтвердите, что Вам уже исполнилось 18 лет",
                 footnote: "После подтверждения это сообщение больше не будет показываться до выхода из аккаунта.",
                 secondaryTitle: "Назад", primaryTitle: "Да, мне есть 18",
-                onSecondary: {
-                    showsConfirmation = false
-                    dismiss()
-                },
+                onSecondary: { showsConfirmation = false },
                 onPrimary: {
                     acknowledged = true
                     showsConfirmation = false

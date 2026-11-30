@@ -66,11 +66,11 @@ final class FeedSearchModel {
     var hasCurrentViewer: Bool { viewer == session.viewerKey }
 
     func load(debounce: Bool = true) async {
-        guard hasCurrentViewer, !query.isEmpty else { return }
-        if debounce { do { try await Task.sleep(for: .milliseconds(300)) } catch { return } }
+        guard hasCurrentViewer else { return }
+        if debounce, !query.isEmpty { do { try await Task.sleep(for: .milliseconds(300)) } catch { return } }
         guard hasCurrentViewer, !Task.isCancelled else { return }
         await articles.loadFirstPageIfNeeded()
     }
 
-    func reload() async { if hasCurrentViewer, !query.isEmpty { await articles.reload() } }
+    func reload() async { if hasCurrentViewer { await articles.reload() } }
 }

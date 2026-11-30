@@ -76,7 +76,7 @@ struct NotificationsView: View {
                     Text(model.filter == .all ? "Все уведомления" : model.filter.title).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
                 }
-                .font(.ax(.subheadline, .medium)).foregroundStyle(.primary)
+                .font(.ax(.subheadline, .medium)).foregroundStyle(Color.primary)
                 .padding(.horizontal, 16).frame(height: 44)
                 .background(Color.primary.opacity(0.09), in: Capsule())
             }

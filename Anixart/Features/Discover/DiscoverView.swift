@@ -97,15 +97,15 @@ struct DiscoverView: View {
     }
 
     private var shortcuts: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-            NavigationLink { PopularReleasesView() } label: { OverviewTile(title: "Популярное", systemImage: "flame") }
-            NavigationLink { ScheduleView() } label: { OverviewTile(title: "Расписание", systemImage: "calendar") }
-            NavigationLink { PublicCollectionsView() } label: { OverviewTile(title: "Коллекции", systemImage: "rectangle.stack") }
-            Button { isShowingFilter = true } label: { OverviewTile(title: "Фильтр", systemImage: "slider.horizontal.3") }
-            NavigationLink { RandomReleaseScreen() } label: { OverviewTile(title: "Рандом", systemImage: "shuffle") }
+        HStack(alignment: .top, spacing: 0) {
+            NavigationLink { PopularReleasesView() } label: { OverviewShortcut(title: "Популярное", systemImage: "flame.fill") }
+            NavigationLink { ScheduleView() } label: { OverviewShortcut(title: "Расписание", systemImage: "calendar") }
+            NavigationLink { PublicCollectionsView() } label: { OverviewShortcut(title: "Коллекции", systemImage: "rectangle.stack") }
+            Button { isShowingFilter = true } label: { OverviewShortcut(title: "Фильтр", systemImage: "slider.horizontal.3") }
+            NavigationLink { RandomReleaseScreen() } label: { OverviewShortcut(title: "Рандом", systemImage: "shuffle") }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal)
+        .padding(.horizontal, 8)
     }
 
     private var socialLinks: some View {

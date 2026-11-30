@@ -15,9 +15,7 @@ struct FeedSearchView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if viewer != env.session.viewerKey { ProfileViewerNotice(viewer: viewer) }
-                else if normalizedQuery.isEmpty {
-                    StatusMessageView(title: "Поиск записей, блогов и каналов", message: "Введите запрос", systemImage: "magnifyingglass")
-                } else if let model, model.query == normalizedQuery, model.hasCurrentViewer {
+                else if let model, model.query == normalizedQuery, model.hasCurrentViewer {
                     searchContent(model)
                 } else { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40) }
             }.padding(.vertical, 12)
@@ -27,7 +25,7 @@ struct FeedSearchView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск записей и блогов")
         .refreshable { await model?.reload() }
         .task(id: normalizedQuery) {
-            guard viewer == env.session.viewerKey, !normalizedQuery.isEmpty else { model = nil; return }
+            guard viewer == env.session.viewerKey else { model = nil; return }
             if model?.query != normalizedQuery { model = FeedSearchModel(query: normalizedQuery, session: env.session) }
             await model?.load()
         }
@@ -44,15 +42,34 @@ struct FeedSearchView: View {
         if let blogs = model.metadata.blogs {
             channelSection("Блоги", page: blogs, model: model, isBlog: true)
         }
+        if !model.metadata.tags.isEmpty {
+            tagSection(model.metadata.tags)
+        }
         if model.metadata.hasLoaded {
-            HStack {
-                Text("Записи").font(.ax(.title3, .semibold))
-                if let count = model.articles.totalCount { Text(Format.count(count)).font(.ax(.subheadline)).foregroundStyle(.secondary) }
-                Spacer()
-            }.padding(.horizontal)
+            Text("Записи").font(.ax(.title3, .semibold)).padding(.horizontal)
         }
         PaginatedContent(paginator: model.articles, emptyTitle: "Записей не найдено", emptyMessage: "Попробуйте другой запрос") { article in
             FeedArticleRow(source: article, actions: actions, showsAbsoluteDate: true)
+        }
+    }
+
+    /// «Актуальное»: the tags in columns of four that scroll sideways.
+    private func tagSection(_ tags: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Актуальное").font(.ax(.title3, .semibold)).padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: Array(repeating: GridItem(.fixed(34), spacing: 4, alignment: .leading), count: 4),
+                          alignment: .top, spacing: 36) {
+                    ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
+                        Button { query = "#" + tag } label: {
+                            Text("#" + tag).font(.ax(.body)).foregroundStyle(Theme.listColor(.completed))
+                                .lineLimit(1).frame(minHeight: 34, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 28)
+            }
         }
     }
 
@@ -60,7 +77,6 @@ struct FeedSearchView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title).font(.ax(.title3, .semibold))
-                if let count = page.totalCount { Text(Format.count(count)).font(.ax(.subheadline)).foregroundStyle(.secondary) }
                 Spacer()
                 NavigationLink("Показать все", value: FeedRouteContext(route: .channelSearch(model.query, isBlog: isBlog), viewer: viewer))
                     .font(.ax(.subheadline, .medium))

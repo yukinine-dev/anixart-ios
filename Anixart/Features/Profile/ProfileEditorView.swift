@@ -23,6 +23,17 @@ struct ProfileEditorView: View {
         _account = State(initialValue: account)
     }
 
+    /// The two account forms Android shows as dialogs.
+    private enum AccountDialog: Identifiable {
+        case email(String?), password
+        var id: Int {
+            if case .email = self { return 0 }
+            return 1
+        }
+    }
+
+    @State private var accountDialog: AccountDialog?
+
     private var preferences: ProfilePreferenceResponse? { resource.value }
     private var canEdit: Bool { account?.profileID == profileID && env.session.accountKey == account }
 
@@ -119,11 +130,11 @@ struct ProfileEditorView: View {
                     .disabled(!canEdit)
 
                     group("Аккаунт") {
-                        NavigationLink { ProfileEmailEditorView(emailHint: preferences.emailHint, account: account) } label: {
+                        Button { accountDialog = .email(preferences.emailHint) } label: {
                             row("Email", preferences.emailHint ?? "Email учётной записи")
                         }
                         .editorCard(.first)
-                        NavigationLink { ProfilePasswordEditorView(account: account) } label: {
+                        Button { accountDialog = .password } label: {
                             row("Пароль", "Пароль учётной записи")
                         }
                         .editorCard(.middle)
@@ -191,6 +202,14 @@ struct ProfileEditorView: View {
             }
         }
         .font(.ax(.body))
+        // On the page, not inside its content: a new password replaces the session and
+        // the content under the dialog goes away while the dialog still has to answer.
+        .fullScreenCover(item: $accountDialog) { dialog in
+            switch dialog {
+            case .email(let hint): ProfileEmailEditorView(emailHint: hint, account: account)
+            case .password: ProfilePasswordEditorView(account: account)
+            }
+        }
         .navigationTitle("Редактирование")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -396,9 +415,9 @@ struct ProfileEditorRow: View {
     var subtitle: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.ax(.body)).foregroundStyle(.primary)
+            Text(title).font(.ax(.body)).foregroundStyle(Color.primary)
             if let subtitle, !subtitle.isEmpty {
-                Text(subtitle).font(.ax(.subheadline)).foregroundStyle(.secondary)
+                Text(subtitle).font(.ax(.subheadline)).foregroundStyle(Color.secondary)
             }
         }
         .padding(.vertical, 12)
@@ -484,26 +503,41 @@ struct ProfileSocialEditorView: View {
     }
 
     var body: some View {
-        Form {
-            ProfileAccountNotice(account: account)
-            if account != nil, env.session.accountKey == account {
-            if original != nil {
-                Section("ВКонтакте") { socialField("Ссылка на страницу", text: $draft.vkPage) }
-                Section("Telegram") { socialField("Ссылка на страницу", text: $draft.tgPage) }
-                Section("Discord") { socialField("Имя пользователя или ссылка", text: $draft.discordPage) }
-                Section("TikTok") { socialField("Ссылка на страницу", text: $draft.ttPage) }
-                // Instagram is hidden by Android, but its stored value must survive saving.
-            } else { ProfileResourceState(resource: resource, title: "Не удалось загрузить социальные сети", retry: load) }
-            ProfileSaveError(message: errorMessage)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ProfileAccountNotice(account: account)
+                if account != nil, env.session.accountKey == account {
+                    if original != nil {
+                        VStack(spacing: GroupedCard.spacing) {
+                            ProfileSocialField(name: "ВКонтакте", icon: "SocialVK", site: "vk.com/", text: $draft.vkPage)
+                                .groupedCard(.first, fill: Color.primary.opacity(0.08))
+                            ProfileSocialField(name: "Telegram", icon: "SocialTelegram", site: "t.me/", text: $draft.tgPage)
+                                .groupedCard(.middle, fill: Color.primary.opacity(0.08))
+                            ProfileSocialField(name: "Discord", icon: "SocialDiscord", text: $draft.discordPage)
+                                .groupedCard(.middle, fill: Color.primary.opacity(0.08))
+                            ProfileSocialField(name: "TikTok", icon: "SocialTikTok", text: $draft.ttPage)
+                                .groupedCard(.last, fill: Color.primary.opacity(0.08))
+                        }
+                        // Instagram is hidden by Android, but its stored value must survive saving.
+                        Text("Ссылки появятся в вашем профиле, чтобы с вами могли связаться. Вставьте ссылку на страницу или введите никнейм. Кто их видит, можно выбрать в настройках профиля, в разделе «Приватность».")
+                            .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 18)
+                        AndroidWideButton(title: "Сохранить", isBusy: isSaving, isEnabled: draft != original) {
+                            Task { await save() }
+                        }
+                        .padding(.top, 12)
+                    } else {
+                        ProfileResourceState(resource: resource, title: "Не удалось загрузить социальные сети", retry: load)
+                    }
+                    ProfileSaveError(message: errorMessage)
+                }
             }
+            .padding(16)
         }
-        .navigationTitle("Мои социальные сети")
+        .background(Theme.popupBackground.ignoresSafeArea())
+        .navigationTitle("Социальные сети")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .confirmationAction) {
-            Button("Сохранить") { Task { await save() } }
-                .disabled(original == nil || draft == original || isSaving || env.session.accountKey != account)
-        } }
         .disabled(isSaving || account == nil || env.session.accountKey != account)
         .task { if original == nil { await load() } }
         .onChange(of: env.session.accountKey) { _, current in
@@ -513,11 +547,6 @@ struct ProfileSocialEditorView: View {
             original = nil
             errorMessage = nil
         }
-    }
-
-    private func socialField(_ prompt: String, text: Binding<String>) -> some View {
-        TextField(prompt, text: text).textInputAutocapitalization(.never).autocorrectionDisabled()
-            .keyboardType(.URL)
     }
 
     private func load() async {
@@ -541,6 +570,44 @@ struct ProfileSocialEditorView: View {
         } catch {
             if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
         }
+    }
+}
+
+/// One network of the Android page: its name alone while there is nothing in it, then the
+/// name small above the site and what is typed after it.
+private struct ProfileSocialField: View {
+    let name: String
+    let icon: String
+    /// Shown before a bare name; a pasted link already carries it.
+    var site: String?
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    private var isOpen: Bool { isFocused || !text.isEmpty }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Image(icon).resizable().scaledToFit().frame(width: 26, height: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if isOpen { Text(name).font(.ax(.caption)).foregroundStyle(.secondary) }
+                HStack(spacing: 4) {
+                    if isOpen, let site, !text.contains("/") {
+                        Text(site).font(.ax(.body)).foregroundStyle(.secondary)
+                    }
+                    TextField(isOpen ? "никнейм" : name, text: $text)
+                        .font(.ax(.body))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .focused($isFocused)
+                        .accessibilityLabel(name)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(minHeight: 68)
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
     }
 }
 

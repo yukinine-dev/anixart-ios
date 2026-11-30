@@ -100,6 +100,24 @@ struct OverviewDivider: View {
 }
 
 /// The large rounded tonal tile used for the shortcuts and the social links.
+struct OverviewShortcut: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 22, weight: .medium))
+                .frame(width: 56, height: 56)
+                .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Text(title).font(.ax(.caption)).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .foregroundStyle(Color.primary)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+}
+
 struct OverviewTile: View {
     let title: String
     let systemImage: String

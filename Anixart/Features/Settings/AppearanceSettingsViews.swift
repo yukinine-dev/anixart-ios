@@ -26,8 +26,8 @@ struct SettingsValueRow<Choices: View>: View {
     var body: some View {
         Menu { choices } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.ax(.body)).foregroundStyle(.primary)
-                Text(value).font(.ax(.subheadline)).foregroundStyle(.secondary)
+                Text(title).font(.ax(.body)).foregroundStyle(Color.primary)
+                Text(value).font(.ax(.subheadline)).foregroundStyle(Color.secondary)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +165,7 @@ struct DeviceAppearanceSettingsView: View {
                     HStack {
                         Text("Шрифт").font(.ax(.body))
                         Spacer()
-                        AppTypefacePickerRow().labelsHidden().pickerStyle(.menu)
+                        AppTypefacePickerRow().labelsHidden().pickerStyle(.menu).tint(Color.primary)
                     }
                 }
                 group("Вкладки по умолчанию") {
@@ -239,6 +239,8 @@ struct DeviceAppearanceSettingsView: View {
         let palette = AppThemePalette.make(theme: .original, accent: selected, dark: scheme == .dark,
                                            deepBlack: deepBlack)
         return VStack(alignment: .leading, spacing: 14) {
+            // The picture first and the colours under it, as in Telegram.
+            AccentSample(palette: palette)
             VStack(alignment: .leading, spacing: 3) {
                 Text(selected == .anixart ? "Стандартный" : selected.title).font(.ax(.body))
                 Text("Красит кнопки, ссылки, переключатели, галочки и подсветку выбранной вкладки. Фон, карточки и основной текст остаются прежними.")
@@ -263,45 +265,130 @@ struct DeviceAppearanceSettingsView: View {
                     .accessibilityAddTraits(choice == selected ? .isSelected : [])
                 }
             }
-            AccentSample(palette: palette)
         }
     }
 }
 
-/// The parts of the app the accent colours, drawn in it.
+/// A small page of the app in the chosen accent. Everything in it answers a tap, so the
+/// colour is seen on both states; none of it changes a setting.
 private struct AccentSample: View {
     let palette: AppThemePalette
 
+    @State private var filter = 0
+    @State private var isSubscribed = true
+    @State private var isWatched = true
+    @State private var tab = RootView.Tab.home
+
+    private static let filters = ["Все", "Выходит", "Анонсы"]
+
     private var accent: Color { palette.accent.color }
+    /// The accent is pale in the dark theme.
+    private var onAccent: Color { palette.accent.luminance > 0.35 ? Color.black : Color.white }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Так это выглядит").font(.ax(.caption)).foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Text("Кнопка").font(.ax(.subheadline, .semibold))
-                    // The accent is pale in the dark theme.
-                    .foregroundStyle(palette.accent.luminance > 0.35 ? Color.black : Color.white)
-                    .padding(.horizontal, 16).frame(height: 36)
-                    .background(accent, in: Capsule())
-                Text("Ссылка").font(.ax(.subheadline, .medium)).foregroundStyle(accent)
-                Spacer(minLength: 0)
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(accent)
-                Toggle("Переключатель", isOn: .constant(true)).labelsHidden().tint(accent)
-                    .allowsHitTesting(false)
+            filterStrip
+            releaseCard
+            actions
+            Toggle(isOn: $isSubscribed) {
+                Text("Уведомлять о сериях").font(.ax(.subheadline)).foregroundStyle(Color.primary)
             }
-            HStack(spacing: 8) {
-                Text("Выбранная вкладка").font(.ax(.subheadline, .medium))
-                    .padding(.horizontal, 14).frame(height: 34)
-                    .background(accent.opacity(0.3), in: Capsule())
-                Text("Другая").font(.ax(.subheadline)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 14).frame(height: 34)
-                Spacer(minLength: 0)
-            }
+            .tint(accent)
+            bar
         }
         .padding(14)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Пример: кнопка, ссылка, галочка, переключатель и выбранная вкладка в акцентном цвете")
+        .background(palette.background.color, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .animation(.snappy(duration: 0.25), value: palette)
+        .sensoryFeedback(.selection, trigger: [filter, isWatched ? 1 : 0, tab.hashValue])
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Пример акцентного цвета")
+    }
+
+    private var filterStrip: some View {
+        HStack(spacing: 8) {
+            ForEach(Self.filters.indices, id: \.self) { index in
+                let isSelected = filter == index
+                Button { withAnimation(.snappy(duration: 0.25)) { filter = index } } label: {
+                    Text(Self.filters[index]).font(.ax(.subheadline, .medium))
+                        .foregroundStyle(isSelected ? onAccent : Color.primary)
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .background(isSelected ? accent : Color.primary.opacity(0.09), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var releaseCard: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(accent.opacity(0.22))
+                .frame(width: 54, height: 72)
+                .overlay(Image(systemName: "play.fill").foregroundStyle(accent))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Название релиза").font(.ax(.subheadline, .semibold)).foregroundStyle(Color.primary)
+                Text("12 из 24 эп · 4.8 ★").font(.ax(.caption)).foregroundStyle(Color.secondary)
+                Text("Подробнее").font(.ax(.caption, .medium)).foregroundStyle(accent)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(palette.surface.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var actions: some View {
+        HStack(spacing: 12) {
+            Label("Смотреть", systemImage: "play.fill").font(.ax(.subheadline, .semibold))
+                .foregroundStyle(onAccent)
+                .padding(.horizontal, 18).frame(height: 36)
+                .background(accent, in: Capsule())
+            Spacer(minLength: 0)
+            Button { withAnimation(.snappy(duration: 0.2)) { isWatched.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isWatched ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 22))
+                        .foregroundStyle(isWatched ? accent : Color.secondary)
+                        .contentTransition(.symbolEffect(.replace))
+                    Text("Просмотрено").font(.ax(.subheadline)).foregroundStyle(Color.primary)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isWatched ? .isSelected : [])
+        }
+    }
+
+    /// The bottom bar in small: the open section is spelled out.
+    private var bar: some View {
+        HStack(spacing: 2) {
+            ForEach(RootView.Tab.allCases, id: \.self) { item in
+                let isSelected = tab == item
+                Button { withAnimation(.snappy(duration: 0.25)) { tab = item } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: item.systemImage).symbolVariant(isSelected ? .fill : .none)
+                        if isSelected {
+                            Text(item.title).font(.ax(.footnote, .semibold)).lineLimit(1).fixedSize()
+                        }
+                    }
+                    .foregroundStyle(isSelected ? accent : Color.primary)
+                    .padding(.horizontal, 12).frame(height: 36)
+                    .background(Color.primary.opacity(isSelected ? 0.12 : 0), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+        .frame(maxWidth: .infinity)
     }
 }
 

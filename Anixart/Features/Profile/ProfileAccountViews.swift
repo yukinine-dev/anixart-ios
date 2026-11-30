@@ -4,6 +4,7 @@ import AnixartKit
 @MainActor
 struct ProfileEmailEditorView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
     let emailHint: String?
     let account: ProfileAccountKey?
     @State private var currentEmail = ""
@@ -34,52 +35,38 @@ struct ProfileEmailEditorView: View {
     }
 
     var body: some View {
-        Form {
+        AndroidDialog(title: "Изменить Email", confirmTitle: confirmTitle, canConfirm: canConfirm, isBusy: isBusy,
+                      showsCancel: !hasChanged, onCancel: { dismiss() }, onConfirm: confirm) {
             ProfileAccountNotice(account: account)
             if account != nil, env.session.accountKey == account {
                 if hasChanged {
-                    Section { Label("Email изменён", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+                    Text("Email изменён").font(.ax(.body))
                 } else if let pending {
-                    Section {
-                        Text("Код отправлен на \(pending.newEmail).")
-                        TextField("Код из письма", text: $code)
-                            .keyboardType(.numberPad).textContentType(.oneTimeCode)
-                        Button("Подтвердить") { Task { await verify() } }
-                            .disabled(ProfileEditorRules.emailVerificationCode(code) == nil)
-                    } header: {
-                        Text("Подтверждение нового Email")
-                    } footer: {
-                        if let expires = pending.expires, expires > 0 {
-                            Text("Код действует до \(ProfileDate.dateTime(expires)).")
+                    Text("Код отправлен на \(pending.newEmail). Email изменится после ввода кода.").font(.ax(.subheadline))
+                    TextField("Код из письма", text: $code)
+                        .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                        .modifier(AndroidOutlined())
+                    if let expires = pending.expires, expires > 0 {
+                        Text("Код действует до \(ProfileDate.dateTime(expires)).")
+                            .font(.ax(.caption)).foregroundStyle(.secondary)
+                    }
+                    Button("Отправить код повторно") { Task { await resend() } }.disabled(isBusy)
+                    Button("Использовать другой Email") { generation += 1; clearVerification() }.disabled(isBusy)
+                } else {
+                    Text("Для смены Email введите Ваш текущий Email, новый Email и текущий пароль.")
+                        .font(.ax(.subheadline))
+                    VStack(alignment: .leading, spacing: 6) {
+                        emailField("Ваш текущий Email", text: $currentEmail).modifier(AndroidOutlined())
+                        if let emailHint {
+                            Text("Подсказка: \(emailHint)").font(.ax(.footnote)).foregroundStyle(.secondary)
                         }
                     }
-                    Section {
-                        Button("Отправить код повторно") { Task { await resend() } }
-                        Button("Использовать другой Email") { generation += 1; clearVerification() }
-                    }
-                } else {
-                    Section {
-                        emailField("Текущий Email", text: $currentEmail)
-                        SecureField("Текущий пароль", text: $currentPassword).textContentType(.password)
-                    } header: {
-                        Text("Текущие данные")
-                    } footer: {
-                        if let emailHint { Text("Email учётной записи: \(emailHint)") }
-                    }
-                    Section("Новый Email") { emailField("Новый Email", text: $newEmail) }
-                    Section {
-                        Button("Продолжить") { Task { await request() } }.disabled(!canRequest)
-                    } footer: { Text("На новый адрес придёт код подтверждения. Email изменится только после ввода кода.") }
+                    emailField("Новый Email", text: $newEmail).modifier(AndroidOutlined())
+                    AndroidPasswordField(title: "Текущий пароль", text: $currentPassword)
                 }
-                if isBusy { ProgressView().frame(maxWidth: .infinity) }
                 ProfileSaveError(message: errorMessage)
             }
         }
-        .font(.ax(.body))
-        .disabled(isBusy || account == nil || env.session.accountKey != account)
-        .navigationTitle("Изменить Email")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
         .onDisappear { generation += 1; clearVerification() }
         .onChange(of: env.session.accountKey) { _, current in
             guard account != current else { return }
@@ -89,6 +76,22 @@ struct ProfileEmailEditorView: View {
             newEmail = ""
             hasChanged = false
         }
+    }
+
+    private var confirmTitle: String {
+        if hasChanged { return "Готово" }
+        return pending == nil ? "Продолжить" : "Подтвердить"
+    }
+
+    private var canConfirm: Bool {
+        if hasChanged { return true }
+        return pending == nil ? canRequest : !isBusy && ProfileEditorRules.emailVerificationCode(code) != nil
+    }
+
+    private func confirm() {
+        if hasChanged { dismiss(); return }
+        let isWaitingForCode = pending != nil
+        Task { if isWaitingForCode { await verify() } else { await request() } }
     }
 
     private func emailField(_ title: String, text: Binding<String>) -> some View {
@@ -178,12 +181,12 @@ struct ProfileEmailEditorView: View {
 @MainActor
 struct ProfilePasswordEditorView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
     let account: ProfileAccountKey?
     @State private var current = ""
     @State private var new = ""
     @State private var confirmation = ""
     @State private var isSaving = false
-    @State private var confirmsChange = false
     @State private var updatedAccount: ProfileAccountKey?
     @State private var showsForgotHelp = false
     @State private var errorMessage: String?
@@ -200,45 +203,31 @@ struct ProfilePasswordEditorView: View {
     }
 
     var body: some View {
-        Form {
+        AndroidDialog(title: "Изменить пароль", confirmTitle: updatedAccount == nil ? "Изменить" : "Готово",
+                      canConfirm: updatedAccount != nil || canSave, isBusy: isSaving, showsCancel: updatedAccount == nil,
+                      onCancel: { dismiss() },
+                      onConfirm: { if updatedAccount != nil { dismiss() } else { Task { await save() } } }) {
             if !isReplacingOwnToken { ProfileAccountNotice(account: updatedAccount ?? account) }
             if (updatedAccount ?? account) != nil, env.session.accountKey == (updatedAccount ?? account) {
                 if updatedAccount != nil {
-                    Section { Label("Пароль изменён", systemImage: "checkmark.shield.fill").foregroundStyle(Theme.accent) }
+                    Text("Пароль изменён").font(.ax(.body))
                 } else {
-                    Section {
-                        SecureField("Текущий пароль", text: $current).textContentType(.password)
-                            .onChange(of: current) { _, value in current = ProfileEditorRules.limitedText(value, utf16Limit: ProfileEditorRules.passwordLimit) }
-                        Text("\(current.utf16.count) / \(ProfileEditorRules.passwordLimit)").font(.ax(.caption)).foregroundStyle(.secondary)
-                        SecureField("Новый пароль", text: $new).textContentType(.newPassword)
-                            .onChange(of: new) { _, value in new = ProfileEditorRules.limitedText(value, utf16Limit: ProfileEditorRules.passwordLimit) }
-                        Text("\(new.utf16.count) / \(ProfileEditorRules.passwordLimit)").font(.ax(.caption)).foregroundStyle(.secondary)
-                        SecureField("Повторите новый пароль", text: $confirmation).textContentType(.newPassword)
-                            .onChange(of: confirmation) { _, value in confirmation = ProfileEditorRules.limitedText(value, utf16Limit: ProfileEditorRules.passwordLimit) }
-                        Button("Забыли пароль?") { showsForgotHelp = true }
-                    } footer: { Text("Требования к паролю проверяет сервер. После изменения текущая сессия будет сохранена с новым токеном.") }
+                    limitedPassword("Текущий пароль", text: $current, content: .password)
+                    limitedPassword("Новый пароль", text: $new, content: .newPassword)
+                    limitedPassword("Повторите пароль", text: $confirmation, content: .newPassword)
                     if !confirmation.isEmpty, new != confirmation {
-                        Section { Text("Пароли не совпадают").foregroundStyle(.red) }
+                        Text("Пароли не совпадают").font(.ax(.footnote)).foregroundStyle(.red)
                     }
-                    Section { Button("Изменить пароль") { confirmsChange = true }.disabled(!canSave) }
+                    AndroidWideButton(title: "Забыли пароль?") { showsForgotHelp = true }
                 }
                 ProfileSaveError(message: errorMessage)
             }
-            if isSaving { ProgressView().frame(maxWidth: .infinity) }
         }
-        .font(.ax(.body))
-        .disabled(isSaving || (updatedAccount ?? account) == nil || env.session.accountKey != (updatedAccount ?? account))
-        .navigationTitle("Изменить пароль")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
         .popupSheet(isPresented: $showsForgotHelp) {
             ProfileHelpSheet(title: "Забыли пароль?", paragraphs: [
                 "Чтобы восстановить пароль, выйдите из аккаунта и воспользуйтесь восстановлением по Email на странице авторизации.",
                 "Открытие этой справки не выполняет выход из аккаунта."
             ])
-        }
-        .confirmationDialog("Изменить пароль?", isPresented: $confirmsChange, titleVisibility: .visible) {
-            Button("Изменить") { Task { await save() } }
         }
         .onDisappear { current = ""; new = ""; confirmation = "" }
         .onChange(of: env.session.accountKey) { _, currentAccount in
@@ -246,8 +235,18 @@ struct ProfilePasswordEditorView: View {
             current = ""
             new = ""
             confirmation = ""
-            confirmsChange = false
             errorMessage = nil
+        }
+    }
+
+    private func limitedPassword(_ title: String, text: Binding<String>, content: UITextContentType) -> some View {
+        VStack(spacing: 6) {
+            AndroidPasswordField(title: title, text: text, content: content)
+                .onChange(of: text.wrappedValue) { _, value in
+                    let limited = ProfileEditorRules.limitedText(value, utf16Limit: ProfileEditorRules.passwordLimit)
+                    if limited != value { text.wrappedValue = limited }
+                }
+            AndroidCounter(count: text.wrappedValue.utf16.count, limit: ProfileEditorRules.passwordLimit)
         }
     }
 

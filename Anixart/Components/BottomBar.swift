@@ -115,13 +115,17 @@ struct BottomBar: View {
                     Text(tab.title).font(.ax(.subheadline, .semibold)).lineLimit(1).fixedSize()
                 }
             }
-            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            // As in the system tab bar: the open section takes the accent, the highlight
+            // under it stays colourless and the glass shows through.
+            .foregroundStyle(isSelected ? Theme.accent : Color.primary)
             .padding(.horizontal, 15)
             .frame(height: 46)
             .background {
-                // One highlight that travels between the icons instead of fading.
+                // One highlight that travels between the icons instead of fading. It
+                // swells under a finger dragging it, like the system's drop.
                 if isSelected {
-                    Capsule().fill(Theme.accent.opacity(0.28))
+                    Capsule().fill(Color.primary.opacity(dragged == nil ? 0.12 : 0.18))
+                        .scaleEffect(dragged == nil ? 1 : 1.12)
                         .matchedGeometryEffect(id: "lens", in: lens)
                 }
             }

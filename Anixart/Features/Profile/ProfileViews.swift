@@ -319,7 +319,7 @@ struct ProfileView: View {
                 }
                 if ownsProfile || profile.isOnline == true {
                     // Online is said by the green dot on the avatar alone.
-                    Text("на проекте с \(registered(profile) ?? "—")")
+                    Text("на проекте \(onProject(profile))")
                         .font(.ax(.subheadline)).foregroundStyle(.secondary)
                 } else {
                     Button { showsRegistration.toggle() } label: {
@@ -527,9 +527,14 @@ struct ProfileView: View {
                         }
                     }
                 }
-                Text(Plural.friends(profile.friendCount ?? friends.count))
+                Text((profile.friendCount ?? friends.count) == 0 ? "Друзей пока нет" : Plural.friends(profile.friendCount ?? friends.count))
                     .font(.ax(.subheadline, .medium))
                     .foregroundStyle(.primary)
+                if ownsProfile, (profile.friendCount ?? friends.count) == 0 {
+                    Text("· Наверное, ищут дорогу к тебе")
+                        .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
             .padding(.vertical, 4)
             .padding(.horizontal, 12)
@@ -764,6 +769,28 @@ struct ProfileView: View {
         case .incoming: return "Принять заявку"
         default: return "Добавить в друзья"
         }
+    }
+
+    /// «уже 1 час» in an account's first day, «с <дата>» afterwards. Android has both
+    /// wordings; where it switches between them is assumed to be a day.
+    private func onProject(_ profile: Profile) -> String {
+        if let registerDate = profile.registerDate, registerDate > 0,
+           let recent = Self.firstDayAge(Date().timeIntervalSince1970 - TimeInterval(registerDate)) {
+            return recent
+        }
+        return "с \(registered(profile) ?? "—")"
+    }
+
+    static func firstDayAge(_ seconds: TimeInterval) -> String? {
+        guard seconds >= 0, seconds < 86_400 else { return nil }
+        let value = Int(seconds)
+        if value < 60 { return "уже несколько секунд" }
+        let isHours = value >= 3_600
+        let count = isHours ? value / 3_600 : value / 60
+        let one = isHours ? "час" : "минуту", few = isHours ? "часа" : "минуты", many = isHours ? "часов" : "минут"
+        let tail = count % 100, last = count % 10
+        let word = (11...14).contains(tail) ? many : (last == 1 ? one : ((2...4).contains(last) ? few : many))
+        return "уже \(count) \(word)"
     }
 
     private func registered(_ profile: Profile) -> String? {

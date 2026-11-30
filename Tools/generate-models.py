@@ -49,6 +49,15 @@ TYPE_OVERRIDE = {
     ("CollectionComment", "profile"): "ProfileCompact",
 }
 
+# Lists in which the server may send a bare row id instead of an object. See
+# Models/WholeObjects.swift.
+WHOLE_OBJECTS = {
+    ("Profile", p) for p in (
+        "badgesPreview", "collectionsPreview", "commentsPreview", "friendsPreview",
+        "history", "releaseVideosPreview", "votes",
+    )
+}
+
 # Wire names the APK annotations do not carry, taken from real responses.
 JSON_KEY_OVERRIDE = {
     ("ProfileCompact", "badgeId"): "badge_id",
@@ -171,6 +180,8 @@ def gen(cls, emit_name=None, extra_parents=()):
             # loud decode failure instead of a silent nil that collides with every
             # other nil. A Room row id is NOT server-assigned -- those are in DROP.
             L.append("    public var %s: %s" % (sn, st))
+        elif (cls, raw) in WHOLE_OBJECTS:
+            L.append("    @WholeObjects public var %s: %s? = nil" % (sn, st))
         else:
             L.append("    public var %s: %s?" % (sn, st))
     L.append("")

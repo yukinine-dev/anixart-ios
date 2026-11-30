@@ -14,8 +14,7 @@ struct ProfileHiddenChannelsView: View {
         List {
             ProfileAccountNotice(account: account)
             if env.session.accountKey == account, let account, let paginator {
-                PaginatedContent(paginator: paginator, emptyTitle: "Скрытых каналов нет",
-                                 emptyMessage: "Здесь появятся каналы, которые вы скрыли из ленты.") { channel in
+                PaginatedContent(paginator: paginator, showsEmptyState: false) { channel in
                     HStack(spacing: 14) {
                         NavigationLink {
                             ProfileChannelView(channelID: channel.id, preloaded: channel, viewer: account.viewerKey)
@@ -30,6 +29,12 @@ struct ProfileHiddenChannelsView: View {
             ProfileSaveError(message: errorMessage)
         }
         .listStyle(.plain)
+        .overlay {
+            if env.session.accountKey == account, let list = paginator, list.hasLoaded, list.items.isEmpty, list.errorMessage == nil {
+                AndroidEmptyPage(title: "Ой, а тут ничего нет!", detail: "Похоже, нет ни одного канала")
+                    .allowsHitTesting(false)
+            }
+        }
         .navigationTitle("Скрытые каналы")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -83,8 +88,7 @@ struct ProfileBlockListView: View {
         List {
             ProfileAccountNotice(account: account)
             if env.session.accountKey == account, let account, let paginator {
-                PaginatedContent(paginator: paginator, emptyTitle: "Блоклист пуст",
-                                 emptyMessage: "Здесь появятся заблокированные вами пользователи.") { profile in
+                PaginatedContent(paginator: paginator, showsEmptyState: false) { profile in
                     HStack(spacing: 14) {
                         NavigationLink { ProfileView(profileID: profile.id, viewer: account.viewerKey) } label: { ProfileFriendRow(profile: profile) }
                         Button { pending = profile } label: { Image(systemName: "person.crop.circle.badge.checkmark").padding(8) }
@@ -97,6 +101,13 @@ struct ProfileBlockListView: View {
             ProfileSaveError(message: errorMessage)
         }
         .listStyle(.plain)
+        .overlay {
+            if env.session.accountKey == account, let list = paginator, list.hasLoaded, list.items.isEmpty, list.errorMessage == nil {
+                Text("Заблокированных пользователей нет").font(.ax(.body))
+                    .multilineTextAlignment(.center).padding(.horizontal, 32)
+                    .allowsHitTesting(false)
+            }
+        }
         .navigationTitle("Блоклист")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)

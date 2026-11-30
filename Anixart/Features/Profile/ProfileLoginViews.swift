@@ -31,53 +31,25 @@ struct ProfileLoginEditorView: View {
     }
 
     var body: some View {
-        List {
-            ProfileAccountNotice(account: account)
-            if env.session.accountKey == account, account != nil, let info = info.value {
-                Section {
-                    TextField("Новый никнейм", text: $draft)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .disabled(!mayChange || isSaving)
-                    Button { Task { await save() } } label: {
-                        Label("Изменить", systemImage: "pencil").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(!canSave)
-                } footer: {
-                    if preferences.value?.isChangeLoginBanned == true {
-                        Text("Смена никнейма ограничена до \(ProfileDate.text(preferences.value?.banChangeLoginExpires)).")
-                    } else if info.isChangeAvailable != true {
-                        Text("Следующая смена будет доступна \(ProfileDate.text(info.nextChangeAvailableAt)).")
-                    } else {
-                        Text("От 3 до 20 символов. Доступность никнейма проверяет сервер.")
-                    }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ProfileAccountNotice(account: account)
+                if env.session.accountKey == account, account != nil, let info = info.value {
+                    form(info)
+                } else if env.session.accountKey == account, account != nil {
+                    ProfileResourceState(resource: info, title: "Не удалось загрузить никнейм", retry: load)
                 }
-                if !suggestions.isEmpty {
-                    Section("Доступные варианты") {
-                        ForEach(suggestions, id: \.self) { login in
-                            Button(login) { draft = login; suggestions = []; errorMessage = nil }
-                        }
-                    }
+                ProfileSaveError(message: errorMessage ?? info.errorMessage ?? preferences.errorMessage)
+                    .padding(.top, 12)
+                if info.value != nil, preferences.errorMessage != nil {
+                    Button("Повторить загрузку настроек") { Task { await load() } }
+                        .disabled(isSaving || info.isLoading || preferences.isLoading)
                 }
-                if let history {
-                    Section("История изменений") {
-                        PaginatedContent(paginator: history, emptyTitle: "Изменений нет") { change in
-                            ProfileLoginHistoryRow(change: change)
-                        }
-                    }
-                }
-            } else if env.session.accountKey == account, account != nil {
-                ProfileResourceState(resource: info, title: "Не удалось загрузить никнейм", retry: load)
             }
-            ProfileSaveError(message: errorMessage ?? info.errorMessage ?? preferences.errorMessage)
-            if info.value != nil, preferences.errorMessage != nil {
-                Button("Повторить загрузку настроек") { Task { await load() } }
-                    .disabled(isSaving || info.isLoading || preferences.isLoading)
-            }
+            .padding(16)
         }
-        .listStyle(.plain)
-        .navigationTitle("Смена никнейма")
+        .background(Theme.popupBackground.ignoresSafeArea())
+        .navigationTitle("Никнейм")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
@@ -116,13 +88,83 @@ struct ProfileLoginEditorView: View {
         } message: { Text("Эта история больше не будет видна в профиле. Действие нельзя отменить.") }
     }
 
+    /// The Android page: who you are now, the new name with its counter, the rules, the
+    /// button and the history.
+    @ViewBuilder
+    private func form(_ info: ChangeLoginInfoResponse) -> some View {
+        VStack(spacing: GroupedCard.spacing) {
+            HStack(spacing: 14) {
+                Avatar(url: info.avatar.flatMap(URL.init(string:)), size: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Текущий никнейм").font(.ax(.body))
+                    Text(info.login ?? "—").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(18)
+            .groupedCard(.first, fill: Color.primary.opacity(0.08))
+
+            VStack(spacing: 8) {
+                TextField("Новый никнейм", text: $draft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .disabled(!mayChange || isSaving)
+                    .onChange(of: draft) { _, value in
+                        let limited = ProfileEditorRules.limitedText(value, utf16Limit: 20)
+                        if limited != value { draft = limited }
+                    }
+                    .modifier(AndroidOutlined())
+                AndroidCounter(count: draft.utf16.count, limit: 20)
+            }
+            .padding(18)
+            .groupedCard(.last, fill: Color.primary.opacity(0.08))
+        }
+
+        Group {
+            if preferences.value?.isChangeLoginBanned == true {
+                Text("Смена никнейма ограничена до \(ProfileDate.text(preferences.value?.banChangeLoginExpires)).")
+            } else if info.isChangeAvailable == false {
+                Text("Следующая смена будет доступна \(ProfileDate.text(info.nextChangeAvailableAt)).")
+            } else {
+                Text("От 3 до 20 символов. Менять никнейм можно раз в месяц, спонсорам — раз в 2 недели.")
+            }
+        }
+        .font(.ax(.subheadline)).foregroundStyle(.secondary)
+        .padding(.horizontal, 18).padding(.vertical, 16)
+
+        AndroidWideButton(title: "Изменить никнейм", isBusy: isSaving, isEnabled: canSave) { Task { await save() } }
+
+        if !suggestions.isEmpty {
+            Text("Доступные варианты").font(.ax(.subheadline, .semibold)).foregroundStyle(Theme.accent)
+                .padding(.horizontal, 18).padding(.top, 20)
+            ForEach(suggestions, id: \.self) { login in
+                Button(login) { draft = login; suggestions = []; errorMessage = nil }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 18)
+            }
+        }
+
+        if let history {
+            Text("История изменений").font(.ax(.body, .semibold)).foregroundStyle(Theme.accent)
+                .padding(.horizontal, 18).padding(.top, 32).padding(.bottom, 8)
+            if history.hasLoaded, history.items.isEmpty, history.errorMessage == nil {
+                Text("Изменений нет").font(.ax(.body)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+            } else {
+                PaginatedContent(paginator: history, showsEmptyState: false) { change in
+                    ProfileLoginHistoryRow(change: change)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 18)
+                }
+            }
+        }
+    }
+
     private func load() async {
         guard let account, account.profileID == profileID else { return }
         let session = env.session
-        if let updated = await info.load({ try await session.sendAccountRequest(ProfilePreferenceEndpoints.loginInfo(), for: account) }),
-           !isSaving {
-            draft = updated.login ?? ""
-        }
+        _ = await info.load({ try await session.sendAccountRequest(ProfilePreferenceEndpoints.loginInfo(), for: account) })
         await preferences.load { try await session.sendAccountRequest(ProfilePreferenceEndpoints.my(), for: account) }
     }
 
@@ -143,6 +185,7 @@ struct ProfileLoginEditorView: View {
                 return
             }
             try await env.session.sendConfirmedAccountRequest(ProfilePreferenceEndpoints.changeLogin(login), for: account)
+            draft = ""
             await load()
             await history?.reload()
             await env.session.refreshProfile(for: account)

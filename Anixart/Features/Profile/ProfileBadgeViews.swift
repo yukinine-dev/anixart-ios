@@ -127,7 +127,8 @@ struct ProfileBadgesView: View {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let response = model.response {
                 VStack(alignment: .leading, spacing: 28) {
-                    if selecting, ownsProfile, let profile = response.profile ?? env.session.profile {
+                    if selecting, ownsProfile, !hasNoBadges(response),
+                       let profile = response.profile ?? env.session.profile {
                         ProfileBadgeCommentPreview(profile: profile)
                     }
                     if ownsProfile, let recent = response.recent, !recent.isEmpty {
@@ -168,12 +169,15 @@ struct ProfileBadgesView: View {
                             }
                         }
                     }
-                    if (response.sections ?? []).allSatisfy({ ProfileBadgePreview(badges: $0.content ?? [], totalCount: $0.count).isEmpty }),
-                       model.showcased.isEmpty, !ownsProfile || (response.recent ?? []).isEmpty {
+                    if hasNoBadges(response) {
                         if (response.totalCount ?? 0) > 0 {
                             StatusMessageView(title: "Список значков недоступен",
                                               message: "Сервер указал количество, но не вернул категории. Попробуйте обновить список.", retry: reload)
-                        } else { ProfileEmptySection(message: "Значков пока нет") }
+                        } else {
+                            AndroidEmptyPage(title: "Значков пока нет :(",
+                                             detail: "Вы можете получить значки за определенные действия, участие в событиях и конкурсах")
+                                .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height * 0.8 }
+                        }
                     }
                     ProfileSaveError(message: model.resource.errorMessage)
                 }
@@ -189,15 +193,14 @@ struct ProfileBadgesView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if ownsProfile {
                     Menu {
-                        Button { claimsBadge = true } label: { Label("Получить по коду", systemImage: "gift") }
-                        Button { showsHelp = true } label: { Label("О значках", systemImage: "info.circle") }
+                        // The Android order and words.
+                        NavigationLink("Изменить порядок") { ProfileBadgeOrderView(profileID: profileID, account: account) }
+                        Button("Получить по коду") { claimsBadge = true }
+                        Button("О значках") { showsHelp = true }
                         if model.selectedID != nil {
-                            Button(role: .destructive) { confirmsRemove = true } label: { Label("Снять значок", systemImage: "minus.circle") }
+                            Button("Снять значок", role: .destructive) { confirmsRemove = true }
                         }
-                        NavigationLink { ProfileBadgeOrderView(profileID: profileID, account: account) } label: {
-                            Label("Изменить порядок", systemImage: "arrow.up.arrow.down")
-                        }
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis").rotationEffect(.degrees(90)) }
                     .disabled(!model.canEdit)
                 }
             }
@@ -235,6 +238,11 @@ struct ProfileBadgesView: View {
                                             set: { if !$0 { model.errorMessage = nil } })) {
             Button("Понятно", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
+    }
+
+    private func hasNoBadges(_ response: ProfileBadgeSectionsResponse) -> Bool {
+        (response.sections ?? []).allSatisfy({ ProfileBadgePreview(badges: $0.content ?? [], totalCount: $0.count).isEmpty })
+            && model.showcased.isEmpty && (!ownsProfile || (response.recent ?? []).isEmpty)
     }
 
     private func badgeSection(_ title: String, badges: [Badge]) -> some View {
