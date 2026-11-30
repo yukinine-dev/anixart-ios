@@ -496,6 +496,45 @@ jobs:
             shoot "$screen"
           done
 
+      # A device report: leave the app, come back, and the page is gone while the
+      # window's own colour stays. This goes through the same round trip in the dark
+      # theme and photographs both sides; the app's screen log says what was in the
+      # windows after the return.
+      - name: Leave the app and come back
+        if: always()
+        run: |
+          shoot() {
+            name=$1
+            xcrun simctl io "$UDID" screenshot "$name.png" || return 0
+            sips -Z 320 --setProperty format jpeg "$name.png" --out "$name.jpg" >/dev/null
+            echo "--- BEGIN FRAME $name (base64 jpeg) ---"
+            base64 -i "$name.jpg" | tr -d '\n' | fold -w 180
+            echo
+            echo "--- END FRAME $name ---"
+          }
+
+          xcrun simctl ui "$UDID" appearance dark
+          # `home` is the plain launch: the start page over the sections.
+          for screen in home feed settings; do
+            xcrun simctl terminate "$UDID" app.anixart.client >/dev/null 2>&1 || true
+            FIRST=$(xcrun simctl launch "$UDID" app.anixart.client -anixart-screen "$screen") || continue
+            sleep 20
+            shoot "return-$screen-before"
+            for round in 1 2; do
+              xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null
+              sleep 12
+              # Launching a running app brings it forward in the same process.
+              AGAIN=$(xcrun simctl launch "$UDID" app.anixart.client) || break
+              sleep 8
+              [ "${FIRST##*: }" = "${AGAIN##*: }" ] || echo "::warning::$screen: the app was restarted, not resumed"
+              shoot "return-$screen-after$round"
+            done
+          done
+
+          DATA=$(xcrun simctl get_app_container "$UDID" app.anixart.client data)
+          echo "--- screen log ---"
+          tail -c 40000 "$DATA/Library/Caches/screen-log.txt" || echo "(no screen log)"
+
       # A decode failure against the real API is the failure this port is most
       # exposed to, so the app's own diagnostics are shown in full and the
       # framework noise is tailed separately -- one `tail` over both once cut a

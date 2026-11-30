@@ -100,6 +100,15 @@ final class AppearanceProfileRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyTheAppsOwnWindowsTakeThePageColour() {
+        XCTAssertTrue(AppThemeUIKit.paints(level: .normal, className: "SwiftUI.UIKitWindow"))
+        XCTAssertTrue(AppThemeUIKit.paints(level: .normal, className: "UIWindow"))
+        XCTAssertFalse(AppThemeUIKit.paints(level: .normal, className: "UITextEffectsWindow"))
+        XCTAssertFalse(AppThemeUIKit.paints(level: .normal, className: "UIRemoteKeyboardWindow"))
+        XCTAssertFalse(AppThemeUIKit.paints(level: .alert, className: "UIWindow"))
+    }
+
+    @MainActor
     func testThemeAndFontAppearanceCopiesPreserveEachOthersAttributes() throws {
         let source = UINavigationBarAppearance()
         let font = UIFont.italicSystemFont(ofSize: 19)

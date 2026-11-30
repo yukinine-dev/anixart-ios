@@ -26,9 +26,11 @@ struct AuthView: View {
     @State private var password = ""
     @State private var code = ""
     @State private var pendingHash: String?
+    /// How many digits the mailed code has, when the server says.
+    @State private var codeLength: Int?
+    @FocusState private var isCodeFocused: Bool
     @State private var isBusy = false
     @State private var errorMessage: String?
-    @State private var infoMessage: String?
 
     enum Mode: Hashable {
         case signIn, signUp, restore
@@ -38,7 +40,7 @@ struct AuthView: View {
         NavigationStack {
             Group {
                 if !showsForm { landing }
-                else if pendingHash != nil { form }
+                else if pendingHash != nil { codePage }
                 else if mode == .signIn { signInPage }
                 else if mode == .signUp { signUpPage }
                 else { restorePage }
@@ -290,43 +292,86 @@ struct AuthView: View {
         showsForm = true
     }
 
-    private var form: some View {
-            Form {
-                Picker("Режим", selection: $mode) {
-                    Text("Вход").tag(Mode.signIn)
-                    Text("Регистрация").tag(Mode.signUp)
-                    Text("Сброс пароля").tag(Mode.restore)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: mode) { _, _ in resetFlow() }
+    /// «Подтвердите почту», as the Android code screen: the digits in boxes, sent as
+    /// soon as the last one is in.
+    private var codePage: some View {
+        mailPage("Подтвердите почту", codeDetail, button: "Подтвердить") {
+            codeInput
+            Text("Код всё ещё не приходит? Проверьте папку «Спам»")
+                .font(.ax(.footnote)).foregroundStyle(.secondary)
+        }
+    }
 
-                if pendingHash == nil {
-                    credentialFields
-                } else {
-                    codeField
-                }
+    private var codeDetail: String {
+        // Restoring may start from a nickname, so there is no address to name.
+        mode == .signUp
+            ? "Мы отправили код на \(email.trimmingCharacters(in: .whitespacesAndNewlines))"
+            : "На Ваш Email было отправлено письмо с кодом подтверждения. Пожалуйста, введите его в поле ниже."
+    }
 
-                if let errorMessage {
-                    Text(errorMessage).font(.ax(.footnote)).foregroundStyle(.red)
-                }
-                if let infoMessage {
-                    Text(infoMessage).font(.ax(.footnote)).foregroundStyle(.secondary)
-                }
-
-                Section {
-                    Button {
-                        Task { await submit() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if isBusy { ProgressView() } else { Text(primaryActionTitle).fontWeight(.semibold) }
-                            Spacer()
-                        }
+    @ViewBuilder
+    private var codeInput: some View {
+        if let length = codeLength {
+            let digits = Array(code)
+            ZStack {
+                HStack(spacing: 8) {
+                    ForEach(0..<length, id: \.self) { index in
+                        Text(index < digits.count ? String(digits[index]) : "")
+                            .font(.ax(.title2, .semibold)).monospacedDigit()
+                            .frame(maxWidth: 56, minHeight: 56)
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                                Color.primary.opacity(isCodeFocused && index == min(digits.count, length - 1) ? 0.9 : 0.3)))
                     }
-                    .disabled(isBusy || !canSubmit)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+                // The real field lies unseen over the boxes and takes the typing.
+                codeField(title: "").foregroundStyle(.clear).tint(.clear)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Код из письма")
+            }
+        } else {
+            codeField(title: "Код из письма").modifier(OutlinedField())
+        }
+    }
+
+    private func codeField(title: String) -> some View {
+        TextField(title, text: $code)
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .focused($isCodeFocused)
+            .onAppear { isCodeFocused = true }
+            .onChange(of: code) { _, value in
+                let clean = Self.codeDigits(value, length: codeLength)
+                if clean != value {
+                    code = clean
+                } else if clean.count == codeLength, !isBusy {
+                    Task { await submit() }
                 }
             }
-            .navigationTitle("Аккаунт")
+    }
+
+    /// Digits only, and no more of them than the code has.
+    static func codeDigits(_ text: String, length: Int?) -> String {
+        let digits = text.filter { $0.isASCII && $0.isNumber }
+        return length.map { String(digits.prefix($0)) } ?? digits
+    }
+
+    /// A length the boxes can show; anything else keeps the plain field.
+    static func usableCodeLength(_ length: Int?) -> Int? {
+        length.flatMap { (4...8).contains($0) ? $0 : nil }
+    }
+
+    /// The answers of `auth/verify` the Android code screen has words for.
+    static func codeFailure(_ error: any Error) -> String? {
+        guard let failure = error as? AnixartError, case .api(let code, let path) = failure,
+              path == "auth/verify" else { return nil }
+        switch code {
+        case 7: return "Неверный код."
+        case 8: return "Код более не действителен."
+        default: return nil
+        }
     }
 
     // MARK: - Fields
@@ -340,63 +385,9 @@ struct AuthView: View {
         }
     }
 
-    @ViewBuilder
-    private var credentialFields: some View {
-        Section {
-            switch mode {
-            case .signIn:
-                TextField("Никнейм или email", text: $login)
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                SecureField("Пароль", text: $password)
-                    .textContentType(.password)
-
-            case .signUp:
-                TextField("Никнейм", text: $login)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField("Email", text: $email)
-                    .keyboardType(.emailAddress)
-                    .textContentType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                SecureField("Пароль", text: $password)
-                    .textContentType(.newPassword)
-
-            case .restore:
-                TextField("Никнейм или email", text: $login)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-        } footer: {
-            if mode == .signUp {
-                Text("На указанный email придёт код подтверждения.")
-            }
-        }
-    }
-
-    private var codeField: some View {
-        Section {
-            TextField("Код из письма", text: $code)
-                .keyboardType(.numberPad)
-        } footer: {
-            Text("Код отправлен на \(mode == .signUp ? email : login).")
-        }
-    }
-
-    private var primaryActionTitle: String {
-        if pendingHash != nil { return "Подтвердить" }
-        switch mode {
-        case .signIn: return "Войти"
-        case .signUp: return "Зарегистрироваться"
-        case .restore: return "Отправить код"
-        }
-    }
-
     private var canSubmit: Bool {
         if pendingHash != nil {
-            return code.count >= 4
+            return codeLength.map { code.count == $0 } ?? (code.count >= 4)
         }
         switch mode {
         case .signIn:
@@ -413,7 +404,6 @@ struct AuthView: View {
     private func submit() async {
         isBusy = true
         errorMessage = nil
-        infoMessage = nil
 
         do {
             if let hash = pendingHash {
@@ -422,7 +412,7 @@ struct AuthView: View {
                 try await begin()
             }
         } catch {
-            errorMessage = Paginator<Release>.message(for: error)
+            errorMessage = Self.codeFailure(error) ?? Paginator<Release>.message(for: error)
         }
 
         isBusy = false
@@ -441,16 +431,16 @@ struct AuthView: View {
             guard let hash = response.hash else {
                 throw AnixartError.api(code: AnixartStatus.failed, path: "auth/signUp")
             }
+            codeLength = Self.usableCodeLength(response.codeLength)
             pendingHash = hash
-            infoMessage = "Код отправлен. Проверьте почту."
 
         case .restore:
             let response = try await env.client.send(AuthEndpoints.restore(data: login))
             guard let hash = response.hash else {
                 throw AnixartError.api(code: AnixartStatus.failed, path: "auth/restore")
             }
+            codeLength = Self.usableCodeLength(response.codeLength)
             pendingHash = hash
-            infoMessage = "Код отправлен. Проверьте почту."
         }
     }
 
@@ -484,8 +474,8 @@ struct AuthView: View {
 
     private func resetFlow() {
         pendingHash = nil
+        codeLength = nil
         code = ""
         errorMessage = nil
-        infoMessage = nil
     }
 }

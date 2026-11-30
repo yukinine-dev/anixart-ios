@@ -265,11 +265,18 @@ enum AppThemeUIKit {
         UICollectionView.appearance().backgroundColor = .clear
         UITableViewCell.appearance().backgroundColor = palette.surface.uiColor
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for window in scene.windows {
+            for window in scene.windows where paints(level: window.windowLevel, className: NSStringFromClass(type(of: window))) {
                 window.backgroundColor = palette.background.uiColor
                 if let root = window.rootViewController { update(root, palette: palette) }
             }
         }
+    }
+
+    /// Only the app's own windows take the page colour. iOS keeps clear windows of its
+    /// own in the same scene for the keyboard and text menus, lying over the app: with
+    /// an opaque background one of them covers the whole screen.
+    static func paints(level: UIWindow.Level, className: String) -> Bool {
+        level == .normal && !className.contains("TextEffects") && !className.contains("Keyboard")
     }
 
     static func navigation(_ source: UINavigationBarAppearance, palette: AppThemePalette) -> UINavigationBarAppearance {

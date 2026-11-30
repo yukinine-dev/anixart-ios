@@ -115,6 +115,13 @@ final class EndpointTests: XCTestCase {
         XCTAssertEqual(body, "login=user+name&password=p%40ss%26word")
     }
 
+    func testSignInDropsSpacesAroundTheLoginButNotThePassword() async throws {
+        let request = try await client(token: nil)
+            .urlRequest(for: AuthEndpoints.signIn(login: " a@b.c \n", password: " x "))
+        let body = String(data: try XCTUnwrap(request.httpBody), encoding: .utf8)
+        XCTAssertEqual(body, "login=a%40b.c&password=+x+")
+    }
+
     func testSignUpAsksForTheLongCode() async throws {
         let request = try await client(token: nil)
             .urlRequest(for: AuthEndpoints.signUp(login: "a", email: "a@b.c", password: "x"))

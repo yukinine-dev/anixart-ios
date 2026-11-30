@@ -72,17 +72,30 @@ final class ScreenDiagnostics: @unchecked Sendable {
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             var lines = ["\(event): windows \(windows.count)"]
             for window in windows {
-                lines.append("  window \(type(of: window)) hidden=\(window.isHidden) alpha=\(window.alpha) key=\(window.isKeyWindow) subviews=\(window.subviews.count)")
+                lines.append("  window \(type(of: window)) hidden=\(window.isHidden) alpha=\(window.alpha) key=\(window.isKeyWindow) level=\(window.windowLevel.rawValue) background=\(window.backgroundColor?.cgColor.alpha ?? 0) subviews=\(window.subviews.count)")
                 for view in window.subviews { lines.append("    top view " + Self.describe(view)) }
                 var controller = window.rootViewController
                 while let current = controller {
                     let view = current.viewIfLoaded
                     lines.append("    controller \(type(of: current)) " + (view.map(Self.describe) ?? "not loaded")
                                  + " leaving=\(current.isBeingDismissed) arriving=\(current.isBeingPresented)")
+                    // What is inside the page on top: an empty page looks the same as a
+                    // shown one in the lines above.
+                    if current.presentedViewController == nil, let view { lines += Self.tree(view, depth: 1).prefix(80) }
                     controller = current.presentedViewController
                 }
             }
             record(lines.joined(separator: "\n"))
+        }
+    }
+
+    /// The views under `view`, a few levels down and not endlessly many.
+    @MainActor
+    private static func tree(_ view: UIView, depth: Int) -> [String] {
+        guard depth <= 6 else { return [] }
+        let indent = String(repeating: "  ", count: depth + 2)
+        return view.subviews.prefix(8).flatMap { child in
+            [indent + describe(child)] + tree(child, depth: depth + 1)
         }
     }
 

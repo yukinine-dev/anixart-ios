@@ -6,11 +6,17 @@ import Foundation
 /// the user receives a code by email, and `verify` exchanges hash + code for a
 /// token. `X-Long-Code: 1` asks the server for the longer code format.
 public enum AuthEndpoints {
+    /// A keyboard suggestion or autofill can leave a space after a login or an
+    /// address, where nobody sees it. Passwords go exactly as typed.
+    private static func trimmed(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static func signIn(login: String, password: String) -> Endpoint<SignInResponse> {
         Endpoint(
             method: .post,
             path: "auth/signIn",
-            body: .form(["login": login, "password": password]),
+            body: .form(["login": trimmed(login), "password": password]),
             auth: .none
         )
     }
@@ -19,7 +25,7 @@ public enum AuthEndpoints {
         Endpoint(
             method: .post,
             path: "auth/signUp",
-            body: .form(["login": login, "email": email, "password": password]),
+            body: .form(["login": trimmed(login), "email": trimmed(email), "password": password]),
             auth: .none,
             headers: ["X-Long-Code": "1"]
         )
@@ -44,8 +50,8 @@ public enum AuthEndpoints {
             method: .post,
             path: "auth/verify",
             body: .form([
-                "login": login,
-                "email": email,
+                "login": trimmed(login),
+                "email": trimmed(email),
                 "password": password,
                 "vkAccessToken": vkAccessToken,
                 "googleIdToken": googleIdToken,
@@ -62,7 +68,7 @@ public enum AuthEndpoints {
         Endpoint(
             method: .post,
             path: "auth/checkLogin",
-            body: .form(["login": login]),
+            body: .form(["login": trimmed(login)]),
             auth: .none
         )
     }
@@ -72,7 +78,7 @@ public enum AuthEndpoints {
         Endpoint(
             method: .post,
             path: "auth/restore",
-            body: .form(["data": data]),
+            body: .form(["data": trimmed(data)]),
             auth: .none,
             headers: ["X-Long-Code": "1"]
         )
@@ -87,7 +93,7 @@ public enum AuthEndpoints {
         Endpoint(
             method: .post,
             path: "auth/restore/verify",
-            body: .form(["data": data, "password": password, "hash": hash, "code": code]),
+            body: .form(["data": trimmed(data), "password": password, "hash": hash, "code": trimmed(code)]),
             auth: .none
         )
     }
