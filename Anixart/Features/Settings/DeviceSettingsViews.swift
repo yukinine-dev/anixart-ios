@@ -186,16 +186,20 @@ struct DeviceHapticsSettingsView: View {
     var body: some View {
         Form {
             Section { Toggle("Вибро-отклик", isOn: $enabled) } footer: {
-                Text("Короткая вибрация на лайки, закладки, события плеера и системные уведомления. Подстраивается под то, что происходит -- у разных событий разный характер отклика.")
+                Text("Короткая вибрация на лайки, закладки, события плеера и системные уведомления. Подстраивается под то, что происходит — у разных событий разный характер отклика.")
             }
-            Section("Сила") {
+            Section {
                 Picker("Сила отклика", selection: $intensity) {
                     ForEach(AppHapticIntensity.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .disabled(!enabled)
-                Button("Проверить") { AppHaptics.shared.play(.likeOn) }
-                    .disabled(!enabled)
+                // As in «Music Haptics»: picking a value is also how it is tried.
+                .onChange(of: intensity) { _, _ in AppHaptics.shared.playSample(.likeOn) }
+            } header: {
+                Text("Сила")
+            } footer: {
+                Text("Выберите вариант, чтобы почувствовать его.")
             }
             Section("События") {
                 ForEach(AppHapticCategory.allCases) { category in
@@ -216,8 +220,12 @@ struct DeviceHapticsSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(!enabled || !playerEnabled || !contentReactive)
+                .onChange(of: contentSensitivity) { _, _ in AppHaptics.shared.playSample(.contentImpact(strength: 0.8)) }
+                .onChange(of: contentReactive) { _, isOn in
+                    if isOn { AppHaptics.shared.playSample(.contentImpact(strength: 0.8)) }
+                }
             } footer: {
-                Text("Экспериментально: вибрация на резкий всплеск громкости в звуке самой серии -- выстрел, взрыв, удар. Это не распознавание сцен, а реакция на громкость, поэтому может сработать и на громкую музыку. Действует только во встроенном плеере и применяется при открытии следующей серии или смене качества.")
+                Text("Экспериментально: вибрация на резкий всплеск громкости в звуке самой серии — выстрел, взрыв, удар.Это не распознавание сцен, а реакция на громкость, поэтому может сработать и на громкую музыку. Действует только во встроенном плеере и применяется при открытии следующей серии или смене качества.")
             }
         }
         .settingsCardStyle()
@@ -239,7 +247,12 @@ struct RequestCompatibilityView: View {
                 Toggle("User-Agent как у Android", isOn: $androidUserAgent)
                 Toggle("Не отправлять API-Version", isOn: $omitAPIVersion)
             } footer: {
-                Text("Включайте по одному, затем попробуйте поставить оценку или написать комментарий. Если сервер отвечает ошибкой без причины («код 5», «аккаунт заблокирован» при чистом здоровье аккаунта), одно из этих значений может быть причиной. Сообщите, какая комбинация помогла. По умолчанию всё выключено.")
+                Text("Включайте по одному, затем попробуйте поставить оценку или написать комментарий. Если сервер отвечает ошибкой без причины («код 5», «аккаунт заблокирован» при чистом здоровье аккаунта), одно из этих значений может быть причиной. По умолчанию всё выключено.")
+            }
+            Section {
+                Link("Сообщить, что помогло", destination: SettingsView.newIssueURL)
+            } footer: {
+                Text("Откроется страница ошибок этого клиента на GitHub: напишите там, какая комбинация помогла.")
             }
         }
         .navigationTitle("Совместимость запросов")

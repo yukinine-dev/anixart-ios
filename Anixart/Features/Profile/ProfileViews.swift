@@ -484,7 +484,7 @@ struct ProfileView: View {
                                 report = ProfileReportPresentation(kind: .profile, entityID: profileID,
                                                                    title: profile.displayLogin, account: account)
                             }
-                        } label: { Label("Пожаловаться", systemImage: "info.circle") }
+                        } label: { ReportMenuLabel() }
                         .disabled(!hasCurrentViewer || isLoading)
                         Button(role: .destructive) {
                             blockAccount = model.viewerAccount

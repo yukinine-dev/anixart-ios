@@ -131,9 +131,13 @@ struct BookmarksView: View {
                             .accessibilityAddTraits(tab == candidate ? [.isSelected] : [])
                         }
                     }
-                    .padding(.leading, 16)
-                    .padding(.trailing, 28)
+                    // The same room around the chips as in the strips of Главная and
+                    // Лента; the trailing part keeps the last chip off the rounded end.
+                    .padding(.leading, 2)
+                    .padding(.trailing, 22)
+                    .padding(.vertical, 4)
                 }
+                .clipShape(Capsule())
                 .onAppear { proxy.scrollTo(tab, anchor: .center) }
                 .onChange(of: tab) { _, selected in
                     guard selected == tab else { return }

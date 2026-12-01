@@ -130,7 +130,8 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
 
     var body: some View {
         if paginator.isLoadingFirstPage || (!paginator.hasLoaded && paginator.errorMessage == nil) {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
+            // A List draws a separator under a lone row, short of the left edge.
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40).listRowSeparator(.hidden)
         } else if let error = paginator.errorMessage, paginator.items.isEmpty {
             StatusMessageView(
                 title: "Не удалось загрузить",
@@ -138,8 +139,11 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
                 systemImage: "wifi.exclamationmark",
                 retry: { await paginator.retry() }
             )
+            .listRowSeparator(.hidden)
         } else if paginator.items.isEmpty {
-            if showsEmptyState { StatusMessageView(title: emptyTitle, message: emptyMessage) }
+            if showsEmptyState {
+                StatusMessageView(title: emptyTitle, message: emptyMessage).listRowSeparator(.hidden)
+            }
         } else {
             ForEach(paginator.items) { item in
                 row(item)
@@ -150,10 +154,11 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
                     }
             }
             if paginator.state == .loading {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16).listRowSeparator(.hidden)
             } else if let error = paginator.errorMessage {
                 StatusMessageView(title: paginator.failedPage == 0 ? "Не удалось обновить список" : "Не удалось загрузить следующую страницу", message: error,
                                   systemImage: "wifi.exclamationmark", retry: { await paginator.retry() })
+                    .listRowSeparator(.hidden)
             }
         }
     }

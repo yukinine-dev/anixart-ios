@@ -81,10 +81,12 @@ struct SettingsView: View {
         ]
     }
 
+    static let newIssueURL = URL(string: "https://github.com/yukinine-dev/anixart-ios/issues/new")!
+
     private var reportRows: [SettingsRowModel] {
         [
             SettingsRowModel(icon: "ladybug.fill", title: "Сообщить об ошибке", subtitle: "Страница ошибок этого клиента на GitHub",
-                             kind: .url(URL(string: "https://github.com/yukinine-dev/anixart-ios/issues/new")!))
+                             kind: .url(Self.newIssueURL))
         ]
     }
 

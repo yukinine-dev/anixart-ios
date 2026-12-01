@@ -232,6 +232,17 @@ final class AppHaptics {
         if case .contentImpact = event {
             guard defaults.bool(forKey: AppHapticsPreferenceKey.contentReactive) else { return }
         }
+        perform(event, defaults: defaults)
+    }
+
+    /// A sample for the settings page: it is felt even while the group the sample
+    /// belongs to is muted. Only the main switch silences it.
+    func playSample(_ event: AppHapticEvent, defaults: UserDefaults = .standard) {
+        guard defaults.object(forKey: AppHapticsPreferenceKey.enabled) as? Bool ?? true else { return }
+        perform(event, defaults: defaults)
+    }
+
+    private func perform(_ event: AppHapticEvent, defaults: UserDefaults) {
         let intensity = AppHapticIntensity.stored(defaults.string(forKey: AppHapticsPreferenceKey.intensity))
 
         if supportsCoreHaptics, let events = event.pattern(scale: intensity.scale), playPattern(events) {

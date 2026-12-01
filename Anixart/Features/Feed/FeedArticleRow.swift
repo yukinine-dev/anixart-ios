@@ -119,7 +119,7 @@ struct FeedArticleRow: View {
                     report = ProfileReportPresentation(kind: .article, entityID: article.id,
                                                        title: "Запись из канала \(article.channel?.title ?? "пользователя")",
                                                        account: account)
-                } label: { Label("Пожаловаться", systemImage: "info.circle") }
+                } label: { ReportMenuLabel() }
             }
         } label: {
             Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44).contentShape(Rectangle())

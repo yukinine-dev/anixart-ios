@@ -538,7 +538,7 @@ struct ReleaseDetailView: View {
                 guard viewer == env.session.viewerKey else { return }
                 guard let account = viewer?.account else { env.session.isPresentingAuth = true; return }
                 report = ProfileReportPresentation(kind: .release, entityID: release.id, title: release.displayTitle, account: account)
-            } label: { Label("Пожаловаться", systemImage: "info.circle") }
+            } label: { ReportMenuLabel() }
         } label: {
             barButtonLabel("ellipsis").rotationEffect(.degrees(90))
         }
@@ -1227,6 +1227,9 @@ struct ReleaseDetailView: View {
                     }
                 }
                 .onAppear { inlineComposer.captureViewer(env.session.viewerKey) }
+                // The panel closes the page: its colour carries on under the bottom bar
+                // instead of leaving a black strip. A background takes no room.
+                .background(alignment: .top) { Theme.composerBackground.padding(.bottom, -1000) }
             }
         }
         .navigationDestination(item: $inlineThread) { comment in

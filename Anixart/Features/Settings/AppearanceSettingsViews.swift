@@ -161,11 +161,11 @@ struct DeviceAppearanceSettingsView: View {
                 SettingsPageCard(position: .first) { AppIconPicker() }
                     .padding(.bottom, -21)
                 SettingsPageCard(position: .last) { releaseDisplayPicker }
+                // Laid out like the other choices: a long name beside the title wrapped
+                // to two lines and pushed the title off centre.
                 SettingsPageCard {
-                    HStack {
-                        Text("Шрифт").font(.ax(.body))
-                        Spacer()
-                        AppTypefacePickerRow().labelsHidden().pickerStyle(.menu).tint(Color.primary)
+                    SettingsValueRow(title: "Шрифт", value: AppTypefacePreferences.shared.typeface.title) {
+                        AppTypefacePickerRow().pickerStyle(.inline)
                     }
                 }
                 group("Вкладки по умолчанию") {

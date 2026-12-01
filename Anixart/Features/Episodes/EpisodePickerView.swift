@@ -282,6 +282,9 @@ struct EpisodePickerView: View {
         Text(text)
             .font(.ax(fixed: 10))
             .foregroundStyle(color)
+            // On a narrow row the name shortens; a badge never breaks mid-word.
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(color, lineWidth: 1))
@@ -582,7 +585,7 @@ struct EpisodeListView: View {
                     Section {
                         Text(type.displayName)
                             .font(.ax(.largeTitle, .bold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
                             .listRowSeparator(.hidden)
 
                         if isHintVisible { hint }
@@ -730,7 +733,7 @@ struct EpisodeListView: View {
                     Label("Скачать", systemImage: "arrow.down.circle")
                 }
                 Button(role: .destructive) { reportEpisode(episode) } label: {
-                    Label("Пожаловаться", systemImage: "info.circle")
+                    ReportMenuLabel()
                 }
             } label: {
                 Image(systemName: "ellipsis")
