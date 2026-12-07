@@ -40,7 +40,7 @@ struct DiscoverView: View {
                     // Room for the floating tab bar.
                     .padding(.bottom, 120)
                 }
-                .refreshable { await model?.load() }
+                .pullToRefresh { await model?.load() }
             }
             .background(alignment: .top) {
                 LinearGradient(colors: [(bannerTint ?? .clear).opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
@@ -124,7 +124,7 @@ struct DiscoverView: View {
     @ViewBuilder
     private func content(_ model: DiscoverViewModel) -> some View {
         if model.isLoading && model.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 260)
+            LoadingSpinner().frame(maxWidth: .infinity, minHeight: 260)
         } else if let error = model.errorMessage, model.isEmpty {
             StatusMessageView(
                 title: "Не удалось загрузить",

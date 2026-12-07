@@ -40,7 +40,7 @@ struct ProfileHealthView: View {
             ProfileEnforcementDetailView(enforcementID: enforcement.id, preloaded: enforcement,
                                          account: account, channelID: channelID)
         }
-        .refreshable { await load(); await lists[kind]?.reload() }
+        .pullToRefresh { await load(); await lists[kind]?.reload() }
         .task(id: kind) { if resource.value == nil { await load() }; await loadList() }
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset(); lists = [:]; showsHelp = false; opened = nil }
@@ -115,7 +115,7 @@ struct ProfileHealthView: View {
                     }
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity)
+                LoadingSpinner().frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -204,7 +204,7 @@ struct ProfileEnforcementListView: View {
         .navigationTitle(kind == .account ? "Нарушения аккаунта" : "Нарушения контента")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             guard let account else { return }
             if paginator == nil {
@@ -324,7 +324,7 @@ struct ProfileEnforcementDetailView: View {
         .navigationTitle("Нарушение")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
         .task { await load() }
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset() }

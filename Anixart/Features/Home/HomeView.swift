@@ -99,6 +99,7 @@ struct HomeView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 8)
             .padding(.trailing, 6)
             .zIndex(1)
             .accessibilityLabel("Настройки вкладок")
@@ -111,12 +112,9 @@ struct HomeView: View {
                                 .id(tab)
                         }
                     }
-                    .padding(.leading, 6)
-                    // Room past the last tab, or the rounded end of the strip covers it.
-                    .padding(.trailing, 22)
-                    .padding(.vertical, 4)
+                    .padding(4)
                 }
-                .clipped()
+                .clipShape(Capsule())
                 .onAppear {
                     reveal(selection ?? preferences.defaultTab, with: proxy)
                 }

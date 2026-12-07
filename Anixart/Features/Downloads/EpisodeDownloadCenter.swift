@@ -260,4 +260,21 @@ enum DownloadPreferenceKey {
     /// Highest picture height to download; 0 takes the tallest available.
     static let quality = "downloads.quality"
     static let wifiOnly = "downloads.wifiOnly"
+    static let method = "downloads.method"
+}
+
+/// «Способ загрузки видео». Android's system downloader is the app's own one here.
+enum DownloadMethod: Int, CaseIterable, Identifiable {
+    case ask, builtIn, external
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .ask: return "Спрашивать"
+        case .builtIn: return "Встроенный загрузчик"
+        case .external: return "Внешний загрузчик"
+        }
+    }
+    static func stored(_ defaults: UserDefaults = .standard) -> DownloadMethod {
+        (defaults.object(forKey: DownloadPreferenceKey.method) as? Int).flatMap(Self.init(rawValue:)) ?? .builtIn
+    }
 }

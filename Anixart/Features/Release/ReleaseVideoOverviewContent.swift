@@ -82,7 +82,7 @@ struct ReleaseVideoOverviewContent: View {
                             if video.id == model.videos.last?.id { Task { await model.loadNextPage() } }
                         }
                 }
-                if model.state == .loading { ProgressView().frame(maxWidth: .infinity).padding() }
+                if model.state == .loading { LoadingSpinner().frame(maxWidth: .infinity).padding() }
                 else if let error = model.errorMessage {
                     StatusMessageView(title: model.failedPage == 0 ? "Не удалось обновить видео" : "Не удалось загрузить следующую страницу",
                                       message: error, systemImage: "wifi.exclamationmark", retry: { await model.retry() })
@@ -91,7 +91,7 @@ struct ReleaseVideoOverviewContent: View {
         } else if let error = model.errorMessage {
             StatusMessageView(title: "Не удалось загрузить видео", message: error,
                               systemImage: "wifi.exclamationmark", retry: { await model.retry() })
-        } else { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40) }
+        } else { LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical, 40) }
     }
 
     private func platformLabel(_ platform: ReleaseStreamingPlatform) -> some View {

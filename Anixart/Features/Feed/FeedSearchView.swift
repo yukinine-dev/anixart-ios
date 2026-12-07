@@ -17,13 +17,13 @@ struct FeedSearchView: View {
                 if viewer != env.session.viewerKey { ProfileViewerNotice(viewer: viewer) }
                 else if let model, model.query == normalizedQuery, model.hasCurrentViewer {
                     searchContent(model)
-                } else { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40) }
+                } else { LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical, 40) }
             }.padding(.vertical, 12)
         }
         .navigationTitle("Поиск").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск записей и блогов")
-        .refreshable { await model?.reload() }
+        .pullToRefresh { await model?.reload() }
         .task(id: normalizedQuery) {
             guard viewer == env.session.viewerKey else { model = nil; return }
             if model?.query != normalizedQuery { model = FeedSearchModel(query: normalizedQuery, session: env.session) }

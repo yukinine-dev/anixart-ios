@@ -317,6 +317,11 @@ struct EpisodeListView: View {
     @State private var report: ProfileReportPresentation?
     /// Episodes waiting for the answer to «Качество загрузки».
     @State private var askedDownload: [Episode] = []
+    /// Set while that question is about the link for another app.
+    @State private var askedLinkVariants: [StreamVariant] = []
+    /// One episode waiting for the answer to «Выберите способ».
+    @State private var askedMethod: (episode: Episode, variants: [StreamVariant])?
+    @State private var sharedLink: SharedLink?
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
@@ -365,12 +370,24 @@ struct EpisodeListView: View {
                         LastPlaybackPick.store(typeID: type.id, sourceID: source.id, releaseID: release.id)
                     }
                     .confirmationDialog("Качество загрузки", isPresented: Binding(
-                        get: { !askedDownload.isEmpty }, set: { if !$0 { askedDownload = [] } }
+                        get: { !askedDownload.isEmpty }, set: { if !$0 { askedDownload = []; askedLinkVariants = [] } }
                     ), titleVisibility: .visible) {
                         ForEach(Self.askedQualities, id: \.0) { quality in
-                            Button(quality.1) { add(askedDownload, quality: quality.0); askedDownload = [] }
+                            Button(quality.1) {
+                                if askedLinkVariants.isEmpty { add(askedDownload, quality: quality.0) }
+                                else { share(askedLinkVariants, quality: quality.0) }
+                                askedDownload = []
+                                askedLinkVariants = []
+                            }
                         }
-                        Button("Отмена", role: .cancel) { askedDownload = [] }
+                        Button("Отмена", role: .cancel) { askedDownload = []; askedLinkVariants = [] }
+                    }
+                    .confirmationDialog("Выберите способ", isPresented: Binding(
+                        get: { askedMethod != nil }, set: { if !$0 { askedMethod = nil } }
+                    ), titleVisibility: .visible, presenting: askedMethod) { asked in
+                        Button(DownloadMethod.builtIn.title) { afterDialog { queue([asked.episode]) } }
+                        Button(DownloadMethod.external.title) { afterDialog { sendOutside(asked.episode, asked.variants) } }
+                        Button("Отмена", role: .cancel) { }
                     }
                     // The built-in player reports a natural end here; with
                     // «Следующая серия автоматически» on, the next one opens.
@@ -467,6 +484,7 @@ struct EpisodeListView: View {
         } message: { current in Text(current.message) }
         .navigationDestination(isPresented: $showsDownloads) { DownloadsView() }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .sheet(item: $sharedLink) { ActivitySheet(items: [$0.url]) }
     }
 
     private static let hintText = "Если серия не запускается ни через какой видеоплеер, попробуйте сменить источник, "
@@ -490,18 +508,54 @@ struct EpisodeListView: View {
                                        message: "Этот источник не отдаёт прямую ссылку на видео. Выберите источник со значком ▶ рядом с названием: скачать можно только то, что открывается во встроенном плеере.")
                 return
             }
-            if UserDefaults.standard.integer(forKey: DownloadPreferenceKey.quality) == StreamQualityPick.ask {
-                askedDownload = wanted
-            } else {
-                add(wanted, quality: nil)
+            let method = DownloadMethod.stored()
+            // Another app takes one link at a time, so a batch stays here.
+            if wanted.count > 1 {
+                queue(wanted, remark: method == .external ? " Внешний загрузчик принимает по одной серии." : "")
+                return
+            }
+            switch method {
+            case .ask: askedMethod = (first, target.variants)
+            case .builtIn: queue(wanted)
+            case .external: sendOutside(first, target.variants)
             }
         }
     }
 
-    private func add(_ episodes: [Episode], quality: Int?) {
+    private func queue(_ episodes: [Episode], remark: String = "") {
+        if UserDefaults.standard.integer(forKey: DownloadPreferenceKey.quality) == StreamQualityPick.ask {
+            askedDownload = episodes
+        } else {
+            add(episodes, quality: nil, remark: remark)
+        }
+    }
+
+    private func sendOutside(_ episode: Episode, _ variants: [StreamVariant]) {
+        let wanted = UserDefaults.standard.integer(forKey: DownloadPreferenceKey.quality)
+        if wanted == StreamQualityPick.ask {
+            askedLinkVariants = variants
+            askedDownload = [episode]
+        } else {
+            share(variants, quality: wanted)
+        }
+    }
+
+    private func share(_ variants: [StreamVariant], quality: Int) {
+        sharedLink = StreamQualityPick.pick(variants, wanted: quality).map { SharedLink(url: $0.url) }
+    }
+
+    /// A second dialog asked for while the first is still closing never appears.
+    private func afterDialog(_ action: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            action()
+        }
+    }
+
+    private func add(_ episodes: [Episode], quality: Int?, remark: String = "") {
         let added = EpisodeDownloadCenter.shared.enqueue(release: release, episodes: episodes, quality: quality)
         notice = EpisodeNotice(title: "Загрузки",
-                               message: added > 0 ? "Добавлено серий: \(added)." : "Эти серии уже есть в загрузках.",
+                               message: (added > 0 ? "Добавлено серий: \(added)." : "Эти серии уже есть в загрузках.") + remark,
                                offersDownloads: true)
     }
 
@@ -762,4 +816,20 @@ private struct EpisodeNotice: Identifiable {
     let title: String
     let message: String
     var offersDownloads = false
+}
+
+private struct SharedLink: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// The system share sheet, which is how a link reaches another downloader.
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) { }
 }

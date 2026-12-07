@@ -9,6 +9,8 @@ struct FeedView: View {
     /// The feed opens on «Моя лента», as on Android.
     @State private var selection: FeedTab = .my
     @State private var headerHidden = false
+    /// «Написать» comes with the drag back up and leaves with the drag down.
+    @State private var showsWrite = false
     /// A type-erased path: a path of feed routes only would silently ignore the other
     /// links of the pages opened from here, comments among them.
     @State private var path = NavigationPath()
@@ -43,6 +45,16 @@ struct FeedView: View {
                 }
             }
             .collapsesHeader($headerHidden)
+            .onChange(of: headerHidden) { _, hidden in showsWrite = !hidden }
+            .overlay(alignment: .bottomTrailing) {
+                if let model, model.hasCurrentViewer, model.viewer.account != nil {
+                    FeedWriteButton(viewer: model.viewer, isShown: showsWrite && selection != .managed) {
+                        await model.fresh.reload()
+                        await model.my.reload()
+                    }
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: showsWrite)
+                }
+            }
             .marksTabRoot()
             .onChange(of: searchRequest) { _, _ in showsSearch = true }
             .toolbar(.hidden, for: .navigationBar)
@@ -230,7 +242,7 @@ struct FeedTimelineView<Header: View>: View {
                 }
             }
         }
-        .refreshable { await model.reload() }
+        .pullToRefresh { await model.reload() }
         // Android floats «Новые записи» over the top of the list as a pale pill.
         .overlay(alignment: .top) {
             if model.hasNewArticles {
@@ -253,7 +265,8 @@ struct FeedTimelineView<Header: View>: View {
         .task(id: "\(isActive)-\(scenePhase == .active)") {
             guard isActive, scenePhase == .active, model.kind == .fresh else { return }
             while !Task.isCancelled, model.hasCurrentViewer {
-                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                // Counted from the last check, so opening a record does not start the wait over.
+                do { try await Task.sleep(for: .seconds(model.secondsUntilUpdateCheck())) } catch { return }
                 await model.checkForUpdates()
             }
         }

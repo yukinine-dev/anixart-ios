@@ -26,6 +26,9 @@ enum AppVisualTheme: String, CaseIterable, Identifiable {
 
 enum AppAccentChoice: String, CaseIterable, Identifiable {
     case anixart, lavender, carmine, blue, green, amber
+    case salmon, rose, flamingo, orchid, lilac, periwinkle, sky
+    case azure, aqua, turquoise, mint, lime, lemon, olive
+    case mustard, tangerine, powder, silver, ice, steel
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -35,6 +38,26 @@ enum AppAccentChoice: String, CaseIterable, Identifiable {
         case .blue: return "Синий"
         case .green: return "Зелёный"
         case .amber: return "Янтарный"
+        case .salmon: return "Лосось"
+        case .rose: return "Роза"
+        case .flamingo: return "Фламинго"
+        case .orchid: return "Орхидея"
+        case .lilac: return "Сирень"
+        case .periwinkle: return "Барвинок"
+        case .sky: return "Небо"
+        case .azure: return "Лазурь"
+        case .aqua: return "Аква"
+        case .turquoise: return "Бирюза"
+        case .mint: return "Мята"
+        case .lime: return "Лайм"
+        case .lemon: return "Лимон"
+        case .olive: return "Олива"
+        case .mustard: return "Горчица"
+        case .tangerine: return "Апельсин"
+        case .powder: return "Пудра"
+        case .silver: return "Серебро"
+        case .ice: return "Лёд"
+        case .steel: return "Сталь"
         }
     }
     var seed: ThemeRGB {
@@ -44,6 +67,34 @@ enum AppAccentChoice: String, CaseIterable, Identifiable {
         case .blue: return ThemeRGB(0x1565C0)
         case .green: return ThemeRGB(0x26743B)
         case .amber: return ThemeRGB(0x936000)
+        case .salmon: return ThemeRGB(0xFEB4A9)
+        case .rose: return ThemeRGB(0xFFB1C1)
+        case .flamingo: return ThemeRGB(0xFFAED9)
+        case .orchid: return ThemeRGB(0xF9ABFF)
+        case .lilac: return ThemeRGB(0xD2BBFF)
+        case .periwinkle: return ThemeRGB(0xBAC2FF)
+        case .sky: return ThemeRGB(0x9FCAFF)
+        case .azure: return ThemeRGB(0x8ECDFF)
+        case .aqua: return ThemeRGB(0x4CDEF7)
+        case .turquoise: return ThemeRGB(0x66D9C8)
+        case .mint: return ThemeRGB(0x78DD77)
+        case .lime: return ThemeRGB(0xABE668)
+        case .lemon: return ThemeRGB(0xF6FFA4)
+        case .olive: return ThemeRGB(0xD4C970)
+        case .mustard: return ThemeRGB(0xE9C16C)
+        case .tangerine: return ThemeRGB(0xFEB976)
+        case .powder: return ThemeRGB(0xEBBCAC)
+        case .silver: return ThemeRGB(0xC6C6C6)
+        case .ice: return ThemeRGB(0xAECBDB)
+        case .steel: return ThemeRGB(0xBBC8D8)
+        }
+    }
+    /// A light colour: used as it is on dark pages and deepened for light ones, where
+    /// it would otherwise be unreadable.
+    var isPastel: Bool {
+        switch self {
+        case .anixart, .lavender, .carmine, .blue, .green, .amber: return false
+        default: return true
         }
     }
     static func stored(_ value: String?) -> AppAccentChoice { value.flatMap(Self.init(rawValue:)) ?? .anixart }
@@ -91,12 +142,15 @@ struct AppThemePalette: Equatable {
         // Accent mode defaults to the APK's carmine, normal mode to lavender.
         // A separately chosen lavender remains a real override, not a hidden swap.
         let effectiveChoice: AppAccentChoice = choice == .anixart && theme == .accented ? .carmine : choice
-        let seed = effectiveChoice.seed
+        // Tinted pages take the deepened colour, so text on them stays readable.
+        let seed = effectiveChoice.isPastel ? effectiveChoice.seed.mixed(with: black, amount: 0.5)
+                                            : effectiveChoice.seed
         let neutral = dark ? ThemeRGB(0x121212) : white
         let neutralSurface = dark ? ThemeRGB(0x252525) : ThemeRGB(0xF5F5F5)
         let foreground = dark ? ThemeRGB(0xE0E0E0) : ThemeRGB(0x212121)
         let primary: ThemeRGB
         if effectiveChoice == .anixart || effectiveChoice == .lavender { primary = dark ? ThemeRGB(0xE8DEF8) : seed }
+        else if effectiveChoice.isPastel { primary = dark ? effectiveChoice.seed : seed }
         else { primary = dark ? seed.mixed(with: white, amount: 0.48) : seed.mixed(with: black, amount: 0.18) }
         let background: ThemeRGB, surface: ThemeRGB, raised: ThemeRGB
         switch theme {

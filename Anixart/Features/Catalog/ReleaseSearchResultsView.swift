@@ -43,7 +43,7 @@ struct ReleaseSearchResultsView: View {
                         }
                     }
                     if results.isLoading {
-                        ProgressView().frame(maxWidth: .infinity).padding(.vertical)
+                        LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical)
                     } else if let error = results.errorMessage {
                         StatusMessageView(
                             title: results.failedPage == 0 ? "Поиск не удался" : "Не удалось загрузить следующую страницу",
@@ -57,11 +57,11 @@ struct ReleaseSearchResultsView: View {
                         .font(.ax(.subheadline)).textCase(nil)
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical)
+                LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical)
             }
         }
         .listStyle(.plain)
-        .refreshable { await model.currentSearch?.reload() }
+        .pullToRefresh { await model.currentSearch?.reload() }
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: model.viewer)
         }

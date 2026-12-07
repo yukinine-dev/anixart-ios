@@ -117,8 +117,8 @@ struct DarkThemeSettingsView: View {
     }
 }
 
-/// «Внешний вид»: the accent colour with a sample of what it changes, and everything
-/// else is a card with its value.
+/// «Внешний вид»: the app icon, the accent colour with a sample of what it changes, and
+/// everything else is a card with its value.
 @MainActor
 struct DeviceAppearanceSettingsView: View {
     @Environment(\.colorScheme) private var scheme
@@ -155,12 +155,11 @@ struct DeviceAppearanceSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                SettingsPageCard { AppIconPicker() }
                 group("Акцентный цвет") {
                     SettingsPageCard { accentPicker }
                 }
-                SettingsPageCard(position: .first) { AppIconPicker() }
-                    .padding(.bottom, -21)
-                SettingsPageCard(position: .last) { releaseDisplayPicker }
+                SettingsPageCard { releaseDisplayPicker }
                 // Laid out like the other choices: a long name beside the title wrapped
                 // to two lines and pushed the title off centre.
                 SettingsPageCard {
@@ -231,7 +230,7 @@ struct DeviceAppearanceSettingsView: View {
     }
 
     /// «Лаванда» looks exactly like the standard colour, so it has no circle of its own.
-    private static let accents: [AppAccentChoice] = [.anixart, .carmine, .blue, .green, .amber]
+    private static let accents = AppAccentChoice.allCases.filter { $0 != .lavender }
 
     private var accentPicker: some View {
         let stored = AppAccentChoice.stored(accent)
@@ -246,18 +245,19 @@ struct DeviceAppearanceSettingsView: View {
                 Text("Красит кнопки, ссылки, переключатели, галочки и подсветку выбранной вкладки. Фон, карточки и основной текст остаются прежними.")
                     .font(.ax(.subheadline)).foregroundStyle(.secondary)
             }
-            HStack(spacing: 0) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 5), spacing: 8) {
                 ForEach(Self.accents) { choice in
                     Button { ThemeTransition.perform { accent = choice.rawValue } } label: {
                         Circle().fill(choice.seed.color)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 38, height: 38)
                             .overlay {
                                 if choice == selected {
-                                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(choice.seed.luminance > 0.35 ? Color.black : Color.white)
                                 }
                             }
                             .overlay(Circle().strokeBorder(Color.primary.opacity(choice == selected ? 0.9 : 0), lineWidth: 2).padding(-4))
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .frame(maxWidth: .infinity, minHeight: 48)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -392,7 +392,7 @@ private struct AccentSample: View {
     }
 }
 
-/// «Иконка приложения»: the four icons of the Android app.
+/// «Иконка приложения»: the installed icon and the alternates bundled with the app.
 @MainActor
 private struct AppIconPicker: View {
     private struct Choice: Identifiable {
@@ -404,30 +404,54 @@ private struct AppIconPicker: View {
     }
 
     private static let choices = [
-        Choice(iconName: nil, preview: "IconPreviewMain", title: "Основная"),
-        Choice(iconName: "AppIconClassic", preview: "IconPreviewClassic", title: "Классика"),
+        Choice(iconName: nil, preview: "IconPreviewMain", title: "Классика"),
         Choice(iconName: "AppIconDream", preview: "IconPreviewDream", title: "Мечта"),
-        Choice(iconName: "AppIconRime", preview: "IconPreviewRime", title: "Иней")
+        Choice(iconName: "AppIconRime", preview: "IconPreviewRime", title: "Иней"),
+        Choice(iconName: "AppIconSakura", preview: "IconPreviewSakura", title: "Сакура"),
+        Choice(iconName: "AppIconManga", preview: "IconPreviewManga", title: "Манга"),
+        Choice(iconName: "AppIconNeko", preview: "IconPreviewNeko", title: "Котик"),
+        Choice(iconName: "AppIconPixel", preview: "IconPreviewPixel", title: "Пиксель"),
+        Choice(iconName: "AppIconRetro", preview: "IconPreviewRetro", title: "Ретро"),
+        Choice(iconName: "AppIconWave", preview: "IconPreviewWave", title: "Волна"),
+        Choice(iconName: "AppIconGlitch", preview: "IconPreviewGlitch", title: "Глитч"),
+        Choice(iconName: "AppIconPlanet", preview: "IconPreviewPlanet", title: "Планета")
     ]
 
-    @State private var current = UIApplication.shared.alternateIconName
+    /// A name this build no longer carries («AppIconClassic», now the installed icon)
+    /// counts as the installed one.
+    @State private var current = UIApplication.shared.alternateIconName.flatMap { name in
+        AppIconPicker.choices.contains { $0.iconName == name } ? name : nil
+    }
     @State private var failure: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Иконка приложения").font(.ax(.body))
+            Text("Иконка приложения").font(.ax(.headline))
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     ForEach(Self.choices) { choice in
                         let isSelected = current == choice.iconName
                         Button { Task { await select(choice.iconName) } } label: {
                             VStack(spacing: 8) {
                                 Image(choice.preview).resizable().scaledToFit()
-                                    .frame(width: 68, height: 68)
-                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                    .padding(4)
-                                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0.2), lineWidth: isSelected ? 2.5 : 1))
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                                    // A fine edge, so white and black icons do not melt into the card.
+                                    .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                                    .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
+                                    .padding(5)
+                                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .strokeBorder(.tint, lineWidth: 3)
+                                        .opacity(isSelected ? 1 : 0))
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if isSelected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 22))
+                                                .symbolRenderingMode(.palette)
+                                                .foregroundStyle(Color(.systemBackground), .tint)
+                                        }
+                                    }
                                 Text(choice.title).font(.ax(.footnote, isSelected ? .semibold : .regular))
                             }
                         }
@@ -436,6 +460,8 @@ private struct AppIconPicker: View {
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
+                // Room for the shadow inside the scroll view's clip.
+                .padding(.vertical, 4)
                 .limitedRowOverscroll()
             }
             if let failure { Text(failure).font(.ax(.footnote)).foregroundStyle(.red) }

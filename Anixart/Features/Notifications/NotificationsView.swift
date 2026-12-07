@@ -43,7 +43,7 @@ struct NotificationsView: View {
             Button("Удалить", role: .destructive) { Task { await deleteAll() } }
             Button("Отмена", role: .cancel) { }
         }
-        .refreshable { await model.paginator?.reload() }
+        .pullToRefresh { await model.paginator?.reload() }
         .task(id: model.filter) { await model.load(session: env.session) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

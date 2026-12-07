@@ -167,7 +167,7 @@ public actor AnixartClient {
 
         let decoded: Response
         do {
-            decoded = try decoder.decode(Response.self, from: data)
+            decoded = try decoder.decode(Response.self, from: ObjectReferences.resolved(data))
         } catch {
             // The single most likely failure in this port: a JSON key that does not
             // match what the server actually sends. Worth the log line.

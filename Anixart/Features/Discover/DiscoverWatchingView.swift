@@ -34,7 +34,7 @@ struct DiscoverWatchingView: View {
         .navigationTitle("Смотрят сейчас")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
         }

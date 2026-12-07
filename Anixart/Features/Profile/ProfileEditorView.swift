@@ -213,7 +213,7 @@ struct ProfileEditorView: View {
         .navigationTitle("Редактирование")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { if !isSaving { await load() } }
+        .pullToRefresh { if !isSaving { await load() } }
         .task(id: env.session.profileRevision) { if !isSaving { await load() } }
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset(); info.reset(); errorMessage = nil; confirmsSignOut = false; pendingUnbind = nil }
@@ -861,6 +861,12 @@ enum ProfileDate {
     static func text(_ timestamp: Int?) -> String {
         guard let timestamp, timestamp > 0 else { return "—" }
         return Format.date(Date(timeIntervalSince1970: TimeInterval(timestamp))) ?? "—"
+    }
+
+    /// How long ago, which is how Android dates a record.
+    static func ago(_ timestamp: Int?) -> String {
+        guard let timestamp, timestamp > 0 else { return "—" }
+        return Format.relativeDate(Date(timeIntervalSince1970: TimeInterval(timestamp))) ?? "—"
     }
 
     static func dateTime(_ timestamp: Int?) -> String {

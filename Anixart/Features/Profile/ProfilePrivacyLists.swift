@@ -38,7 +38,7 @@ struct ProfileHiddenChannelsView: View {
         .navigationTitle("Скрытые каналы")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             guard let account else { return }
             if paginator == nil {
@@ -111,7 +111,7 @@ struct ProfileBlockListView: View {
         .navigationTitle("Блоклист")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             guard let account else { return }
             if paginator == nil {

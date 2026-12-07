@@ -27,10 +27,12 @@ struct ProfileReputationBadge: View {
             else { showsHint.toggle() }
         } label: {
             Text("\(score)")
-                .font(.ax(.subheadline, .medium)).monospacedDigit()
-                .padding(.horizontal, 8).padding(.vertical, 3)
+                .font(.ax(.subheadline)).monospacedDigit()
+                .padding(.horizontal, 11).padding(.vertical, 3)
                 .foregroundStyle(Theme.listColor(.watching))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.listColor(.watching), lineWidth: 1))
+                // As on Android: a hairline in a quieter shade than the number.
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Theme.listColor(.watching).opacity(0.65), lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

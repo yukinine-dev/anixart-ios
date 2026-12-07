@@ -50,7 +50,7 @@ struct CommentsView: View {
                 }
             }
             .listStyle(.plain)
-            .refreshable { await paginator?.reload() }
+            .pullToRefresh { await paginator?.reload() }
 
             CommentComposerBar(composer: composer) { await send() }
         }

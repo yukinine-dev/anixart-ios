@@ -14,6 +14,8 @@ struct RootView: View {
     @State private var searchRequests: [Tab: Int] = [:]
     /// Sections whose first page is covered by a pushed one.
     @State private var coveredRoots: Set<Tab> = []
+    /// Open pages of each section that show no bottom bar.
+    @State private var barlessPages: [Tab: Set<UUID>] = [:]
     @State private var isKeyboardShown = false
     /// False after installing and after signing out: the start page then stays until
     /// «Пропустить» or a sign-in.
@@ -132,9 +134,11 @@ struct RootView: View {
             ForEach(Tab.allCases, id: \.self) { tab in
                 if tab == selection || visited.contains(tab) {
                     tabContent(tab)
-                        .environment(\.tabRootReport, TabRootReport { isShown in
+                        .environment(\.tabRootReport, TabRootReport(set: { isShown in
                             if isShown { coveredRoots.remove(tab) } else { coveredRoots.insert(tab) }
-                        })
+                        }, hidesBar: { page, hides in
+                            if hides { barlessPages[tab, default: []].insert(page) } else { barlessPages[tab]?.remove(page) }
+                        }))
                         .opacity(tab == selection ? 1 : 0)
                         .zIndex(tab == selection ? 1 : 0)
                         .allowsHitTesting(tab == selection)
@@ -147,7 +151,7 @@ struct RootView: View {
         // navigation stack (`marksTabRoot`): a SwiftUI inset out here does not reach
         // the pages inside one.
         .overlay(alignment: .bottom) {
-            if !isKeyboardShown {
+            if !isKeyboardShown, barlessPages[selection, default: []].isEmpty {
                 BottomBar(selection: $selection, hidesLabels: hidesTabLabels,
                           showsSearch: !coveredRoots.contains(selection),
                           onReselect: { TabReselect.perform() },

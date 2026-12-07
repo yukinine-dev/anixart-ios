@@ -31,16 +31,20 @@ struct FeedArticleRow: View {
             } else {
                 ForEach(Array(blocks.prefix(3).enumerated()), id: \.offset) { offset, block in
                     previewBlock(block, at: offset)
+                    // «Показать ещё» belongs under the text that was cut, above any picture.
+                    if offset == cutBlocks.min() { showMore }
                 }
                 if let repost = article.repostArticle, let originalID = repost.id, originalID != article.id {
                     NavigationLink(value: FeedRouteContext(route: repost.value.map(FeedRoute.article) ?? .articleID(originalID), viewer: actions.viewer)) {
                         RepostedArticleCard(articleID: originalID, preloaded: repost.value, viewer: actions.viewer)
                     }.buttonStyle(.plain).padding(.horizontal, 16)
                 }
-                if blocks.count > 3 || !cutBlocks.isEmpty {
-                    NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
-                        Text("Показать ещё").font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 6).contentShape(Rectangle())
+                if blocks.count > 3, cutBlocks.isEmpty { showMore }
+                if article.isSigned == true, let author = article.author {
+                    NavigationLink(value: FeedRouteContext(route: .profile(author.id), viewer: actions.viewer)) {
+                        Text("Автор: \(author.login ?? "Пользователь")")
+                            .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).padding(.horizontal, 16)
                 }
                 footer.padding(.horizontal, 16)
@@ -75,6 +79,16 @@ struct FeedArticleRow: View {
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
         .onChange(of: env.session.viewerKey) { _, current in if actions.viewer != current { confirmsHide = false; gallery = nil } }
+    }
+
+    private var showMore: some View {
+        NavigationLink(value: FeedRouteContext(route: .article(article), viewer: actions.viewer)) {
+            Text("Показать ещё").font(.ax(.body)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
     }
 
     /// A text block opens the record when tapped; pictures keep their own tap.
@@ -224,7 +238,7 @@ struct FeedArticleRow: View {
 
 }
 
-/// Cuts a text block of a feed preview to five lines and reports whether that hid
+/// Cuts a text block of a feed preview to nine lines and reports whether that hid
 /// anything: the same block is laid out unlimited behind it and the heights compared.
 /// Pictures and embeds are left alone.
 private struct RecordBlockPreview: ViewModifier {
@@ -237,7 +251,7 @@ private struct RecordBlockPreview: ViewModifier {
     func body(content: Content) -> some View {
         if isText {
             content
-                .lineLimit(5)
+                .lineLimit(9)
                 .background {
                     GeometryReader { geometry in
                         Color.clear.preference(key: RecordBlockHeights.self, value: ["visible": geometry.size.height])

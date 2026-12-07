@@ -51,7 +51,7 @@ struct ProfileNotificationPreferencesView: View {
         .navigationTitle("Настройки уведомлений").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .task { await load() }
-        .refreshable { if !isSaving { await load() } }
+        .pullToRefresh { if !isSaving { await load() } }
         .navigationDestination(isPresented: $showsLists) {
             if let account { ProfileNotificationListsSelector(account: account) }
         }
@@ -436,7 +436,7 @@ struct ProfileNotificationReleasesView: View {
             if paginator == nil { paginator = Paginator { page in try await session.sendAccountRequest(NotificationPreferenceEndpoints.selectedReleases(page: page), for: account) } }
             await paginator?.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.accountKey) { _, current in if account != current { paginator = nil } }
     }
 }

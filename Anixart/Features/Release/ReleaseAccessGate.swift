@@ -80,7 +80,9 @@ struct ReleasePlaybackButton: View {
     let release: Release
     var viewer: ProfileViewerKey?
     @State private var isShowingEpisodes = false
+    @State private var isShowingOfficial = false
     @State private var isShowingRestriction = false
+    @AppStorage(PlaybackPreferenceKey.prefersUnofficialSources) private var prefersUnofficialSources = true
     @AppStorage(PlaybackPreferenceKey.continuesFromLast) private var continuesFromLast = true
 
     /// «Продолжить 5 серию» when the viewer is mid-release and the setting is on.
@@ -106,8 +108,10 @@ struct ReleasePlaybackButton: View {
             guard viewer == nil || viewer == env.session.viewerKey else { return }
             if ReleaseAccessPolicy.playbackMessage(release) != nil {
                 isShowingRestriction = true
-            } else {
+            } else if prefersUnofficialSources {
                 isShowingEpisodes = true
+            } else {
+                isShowingOfficial = true
             }
         } label: {
             VStack(spacing: 2) {
@@ -127,6 +131,11 @@ struct ReleasePlaybackButton: View {
         .navigationDestination(isPresented: $isShowingEpisodes) {
             EpisodePickerView(release: release, viewer: viewer)
         }
+        // A destination of its own: answering «Запомнить?» changes the setting while
+        // this page is still on screen, and must not swap it out.
+        .navigationDestination(isPresented: $isShowingOfficial) {
+            StreamingPlatformsView(release: release, viewer: viewer, offersOtherSources: true)
+        }
         .alert("Просмотр недоступен", isPresented: $isShowingRestriction) {
             Button("Понятно", role: .cancel) { }
         } message: {
@@ -134,10 +143,12 @@ struct ReleasePlaybackButton: View {
         }
         .onChange(of: env.session.viewerKey) { _, _ in
             isShowingEpisodes = false
+            isShowingOfficial = false
             isShowingRestriction = false
         }
         .onChange(of: release.id) { _, _ in
             isShowingEpisodes = false
+            isShowingOfficial = false
             isShowingRestriction = false
         }
     }

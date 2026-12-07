@@ -106,7 +106,7 @@ struct ProfileThemePickerView: View {
         .navigationTitle("Тема витрины")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
         .task { await load() }
         .onChange(of: env.session.accountKey) { _, current in
             if account != current { resource.reset(); errorMessage = nil }

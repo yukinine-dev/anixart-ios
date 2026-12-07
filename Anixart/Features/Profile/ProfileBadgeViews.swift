@@ -217,7 +217,7 @@ struct ProfileBadgesView: View {
             claimsBadge = false
             confirmsRemove = false
         }
-        .refreshable { await reload() }
+        .pullToRefresh { await reload() }
         .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model,
                                     selecting: selecting, viewer: viewer)
@@ -291,7 +291,7 @@ struct ProfileBadgeCategoryView: View {
         ScrollView {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let paginator {
-                if paginator.isLoadingFirstPage { ProgressView().padding(40) }
+                if paginator.isLoadingFirstPage { LoadingSpinner().padding(40) }
                 else if let error = paginator.errorMessage, paginator.items.isEmpty {
                     StatusMessageView(title: "Не удалось загрузить значки", message: error, retry: { await paginator.retry() })
                 } else if paginator.isEmpty { ProfileEmptySection(message: "Значков пока нет") }
@@ -309,7 +309,7 @@ struct ProfileBadgeCategoryView: View {
                         }
                     }
                     .padding()
-                    if paginator.state == .loading { ProgressView().padding() }
+                    if paginator.state == .loading { LoadingSpinner().padding() }
                     if let error = paginator.errorMessage {
                         StatusMessageView(title: "Не удалось загрузить следующую страницу", message: error, retry: { await paginator.retry() })
                     }
@@ -329,7 +329,7 @@ struct ProfileBadgeCategoryView: View {
             }
             await paginator?.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in
             if viewer != current { paginator = nil; detail = nil }
         }
@@ -423,7 +423,7 @@ struct ProfileBadgeDetailSheet: View {
                     if let error = model.errorMessage ?? model.resource.errorMessage {
                         Text(error).font(.ax(.subheadline)).foregroundStyle(.red)
                     }
-                    if model.resource.isLoading { ProgressView() }
+                    if model.resource.isLoading { LoadingSpinner() }
                     if model.resource.errorMessage != nil {
                         Button("Повторить загрузку") {
                             Task {

@@ -159,7 +159,7 @@ struct ProfileVotersView: View {
             paginator = list
             await list.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { paginator = nil } }
     }
 }

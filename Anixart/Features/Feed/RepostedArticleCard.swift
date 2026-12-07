@@ -58,7 +58,7 @@ struct RepostedArticleCard: View {
                 .font(.ax(.subheadline, .semibold)).lineLimit(1)
             CommentAuthorBadge(url: article.channel?.badgeUrl, type: article.channel?.badgeType,
                                name: article.channel?.badgeName)
-            Text(ProfileDate.dateTime(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
+            Text(ProfileDate.ago(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 

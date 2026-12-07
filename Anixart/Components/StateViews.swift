@@ -131,7 +131,7 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
     var body: some View {
         if paginator.isLoadingFirstPage || (!paginator.hasLoaded && paginator.errorMessage == nil) {
             // A List draws a separator under a lone row, short of the left edge.
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40).listRowSeparator(.hidden)
+            LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical, 40).listRowSeparator(.hidden)
         } else if let error = paginator.errorMessage, paginator.items.isEmpty {
             StatusMessageView(
                 title: "Не удалось загрузить",
@@ -154,7 +154,7 @@ struct PaginatedContent<Item: Identifiable & Codable & Sendable, Row: View>: Vie
                     }
             }
             if paginator.state == .loading {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16).listRowSeparator(.hidden)
+                LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical, 16).listRowSeparator(.hidden)
             } else if let error = paginator.errorMessage {
                 StatusMessageView(title: paginator.failedPage == 0 ? "Не удалось обновить список" : "Не удалось загрузить следующую страницу", message: error,
                                   systemImage: "wifi.exclamationmark", retry: { await paginator.retry() })

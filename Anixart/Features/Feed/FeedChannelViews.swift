@@ -77,7 +77,7 @@ struct FeedChannelListContent: View {
             }
         }
         .listStyle(.plain)
-        .refreshable { await model.reload() }
+        .pullToRefresh { await model.reload() }
         .task(id: ObjectIdentifier(model.paginator)) { if model.hasCurrentViewer { await model.paginator.loadFirstPageIfNeeded() } }
         .onChange(of: actions.membershipRevision) { _, _ in
             if observesMembershipChanges { Task { await model.reload() } }

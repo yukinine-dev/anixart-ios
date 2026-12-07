@@ -28,7 +28,7 @@ struct FavoriteCollectionsList: View {
         .listStyle(.plain)
         .navigationTitle("Мои коллекции")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task(id: env.session.viewerKey) {
             let viewer = env.session.viewerKey
             self.viewer = viewer
@@ -168,7 +168,7 @@ struct CollectionDetailView: View {
             .disabled(viewer != env.session.viewerKey)
         } }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

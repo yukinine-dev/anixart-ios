@@ -131,11 +131,8 @@ struct BookmarksView: View {
                             .accessibilityAddTraits(tab == candidate ? [.isSelected] : [])
                         }
                     }
-                    // The same room around the chips as in the strips of Главная and
-                    // Лента; the trailing part keeps the last chip off the rounded end.
-                    .padding(.leading, 2)
-                    .padding(.trailing, 22)
-                    .padding(.vertical, 4)
+                    // The same room around the chips as in the strips of Главная and Лента.
+                    .padding(4)
                 }
                 .clipShape(Capsule())
                 .onAppear { proxy.scrollTo(tab, anchor: .center) }
@@ -236,7 +233,7 @@ struct BookmarkReleaseList: View {
             }
         }
         .listStyle(.plain)
-        .refreshable { await model?.reload() }
+        .pullToRefresh { await model?.reload() }
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: model?.viewer)
         }

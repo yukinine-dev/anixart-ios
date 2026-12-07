@@ -57,7 +57,7 @@ struct FriendsView: View {
         .navigationDestination(item: $openedFriend) { ProfileView(profileID: $0.id, viewer: viewer) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await model?.load(refresh: true) }
+        .pullToRefresh { await model?.load(refresh: true) }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

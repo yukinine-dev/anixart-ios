@@ -152,6 +152,8 @@ private extension View {
 /// How the first page of a section tells the bar that it is the one on screen.
 struct TabRootReport {
     let set: @MainActor (Bool) -> Void
+    /// A page deeper in the section that takes the bar away while it is on screen.
+    let hidesBar: @MainActor (UUID, Bool) -> Void
 }
 
 private struct TabRootReportKey: EnvironmentKey {
@@ -220,6 +222,58 @@ private struct TabRootProbe: UIViewControllerRepresentable {
 extension View {
     /// Goes on the first page inside a section's navigation stack.
     func marksTabRoot() -> some View { modifier(TabRootMarker()) }
+}
+
+private struct HiddenBarMarker: ViewModifier {
+    @Environment(\.tabRootReport) private var report
+
+    func body(content: Content) -> some View {
+        content
+            .background { HiddenBarProbe(report: report).frame(width: 0, height: 0) }
+    }
+}
+
+/// Takes the bar and its room away for one page, and gives both back as the page leaves.
+private struct HiddenBarProbe: UIViewControllerRepresentable {
+    let report: TabRootReport?
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.report = report
+        return controller
+    }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.report = report
+    }
+
+    final class Controller: UIViewController {
+        var report: TabRootReport?
+        private let id = UUID()
+        /// The stack's room before this page took it; a sheet's stack had none.
+        private var room: CGFloat?
+        private weak var stack: UINavigationController?
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            report?.hidesBar(id, true)
+            guard room == nil, let navigation = navigationController else { return }
+            stack = navigation
+            room = navigation.additionalSafeAreaInsets.bottom
+            navigation.additionalSafeAreaInsets.bottom = 0
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            report?.hidesBar(id, false)
+            if let room { stack?.additionalSafeAreaInsets.bottom = room }
+            room = nil
+        }
+    }
+}
+
+extension View {
+    /// For a page that has its own panel at the bottom, such as an opened record.
+    func hidesBottomBar() -> some View { modifier(HiddenBarMarker()) }
 }
 
 /// A second tap on the open section: first the page goes back to its top, and a tap on a

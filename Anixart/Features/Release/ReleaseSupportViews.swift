@@ -82,7 +82,7 @@ struct ReleaseCollectionsView: View {
         .navigationTitle("В коллекциях")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -145,10 +145,10 @@ struct AddToCollectionSheet: View {
                             }
                         }
                         .listStyle(.plain)
-                        .refreshable { if !model.isAdding { await model.paginator?.reload() } }
+                        .pullToRefresh { if !model.isAdding { await model.paginator?.reload() } }
                     }
                 } else {
-                    ProgressView()
+                    LoadingSpinner()
                 }
             }
             .navigationTitle("Моя коллекция")
@@ -213,14 +213,14 @@ struct ReleaseVideosView: View {
                         ReleaseVideoListEntry(video: video, releaseTitle: release.displayTitle,
                                               onPlay: { play(video) }, onInfo: { showInfo(video) })
                     }
-                } else { ProgressView().frame(maxWidth: .infinity).padding() }
+                } else { LoadingSpinner().frame(maxWidth: .infinity).padding() }
             }
         }
         .listStyle(.plain)
         .navigationTitle(categoryTitle ?? "Видео")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable {
+        .pullToRefresh {
             if let overview { await overview.reload() }
             else { await model?.paginator.reload() }
         }
@@ -275,12 +275,17 @@ struct StreamingPlatformsView: View {
     @Environment(\.openURL) private var openURL
 
     let release: Release
+    /// Shown on the way to watching: adds the step on to the other sources.
+    let offersOtherSources: Bool
 
     @State private var viewer: ProfileViewerKey?
     @State private var resource = ProfileResource<PageableResponse<ReleaseStreamingPlatform>>()
+    @State private var asksToRemember = false
+    @State private var showsOtherSources = false
 
-    init(release: Release, viewer: ProfileViewerKey? = nil) {
+    init(release: Release, viewer: ProfileViewerKey? = nil, offersOtherSources: Bool = false) {
         self.release = release
+        self.offersOtherSources = offersOtherSources
         _viewer = State(initialValue: viewer)
     }
 
@@ -311,7 +316,7 @@ struct StreamingPlatformsView: View {
                                         Text(platform.name ?? "Сервис")
                                             .font(.ax(.title3, .medium))
                                             .foregroundStyle(.primary)
-                                        Text("Официальный сервис")
+                                        Text("Официальный источник")
                                             .font(.ax(.subheadline))
                                             .foregroundStyle(.secondary)
                                     }
@@ -339,7 +344,34 @@ struct StreamingPlatformsView: View {
         .navigationTitle("Онлайн просмотр")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
+        .safeAreaInset(edge: .bottom) {
+            if offersOtherSources, viewer == env.session.viewerKey {
+                Button { asksToRemember = true } label: {
+                    Text("Искать другие варианты")
+                        .font(.ax(.headline))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        // Drawn like «Смотреть»: system white text vanishes on pale accents.
+                        .background(Color.primary.opacity(0.92), in: Capsule())
+                        .foregroundStyle(Color(.systemBackground))
+                }
+                .buttonStyle(.plain)
+                .padding()
+            }
+        }
+        .alert("Запомнить?", isPresented: $asksToRemember) {
+            Button("Да") {
+                UserDefaults.standard.set(true, forKey: PlaybackPreferenceKey.prefersUnofficialSources)
+                showsOtherSources = true
+            }
+            Button("Нет", role: .cancel) { showsOtherSources = true }
+        } message: {
+            Text("Желаете запомнить выбор? По умолчанию вы всегда будете переходить к вариантам из непроверенных источников. Изменить выбор можно в настройках.")
+        }
+        .navigationDestination(isPresented: $showsOtherSources) {
+            EpisodePickerView(release: release, viewer: viewer)
+        }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             await load()
@@ -444,7 +476,7 @@ struct GenreReleasesView: View {
                                          scope: .all, title: query, viewer: viewer)
             }
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

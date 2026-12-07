@@ -15,7 +15,7 @@ struct ScheduleView: View {
     var body: some View {
         Group {
             if isLoading && days.isEmpty {
-                ProgressView()
+                LoadingSpinner()
             } else if let errorMessage, days.isEmpty {
                 StatusMessageView(
                     title: "Не удалось загрузить расписание",
@@ -41,7 +41,7 @@ struct ScheduleView: View {
                     .padding(.horizontal)
                     .padding(.vertical, 12)
                 }
-                .refreshable { await reload() }
+                .pullToRefresh { await reload() }
             }
         }
         .navigationTitle("Расписание")

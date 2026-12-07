@@ -60,7 +60,7 @@ struct ReleaseDetailView: View {
                         retry: { await model.load() }
                     )
                 } else {
-                    ProgressView().padding(.vertical, 60)
+                    LoadingSpinner().padding(.vertical, 60)
                 }
             }
           }
@@ -77,7 +77,7 @@ struct ReleaseDetailView: View {
         // iOS 26 adds a soft translucent strip under the bar buttons once the page
         // scrolls; Android has nothing there, so switch that edge effect off.
         .modifier(HideTopScrollEdgeEffect())
-        .refreshable { await model?.load() }
+        .pullToRefresh { await model?.load() }
         .popupSheet(isPresented: $isShowingTitles) {
             if let release = model?.release { ReleaseTitlesView(release: release) }
         }

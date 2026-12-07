@@ -329,8 +329,7 @@ extension View {
     /// The beta's section tabs sit in one floating rounded panel instead of a flat
     /// strip with a divider under it.
     func floatingStrip() -> some View {
-        padding(.horizontal, 8)
-            .background(Color.primary.opacity(0.08), in: Capsule())
+        background(Color.primary.opacity(0.08), in: Capsule())
             .padding(.horizontal)
             .padding(.bottom, 8)
     }

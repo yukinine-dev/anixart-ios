@@ -97,7 +97,7 @@ private struct PopularReleasesList: View {
             }
         }
         .listStyle(.plain)
-        .refreshable { await model?.paginator.reload() }
+        .pullToRefresh { await model?.paginator.reload() }
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
         }

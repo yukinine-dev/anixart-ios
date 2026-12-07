@@ -378,7 +378,7 @@ struct ProfileDeletionView: View {
                 } else if let model {
                     ProfileResourceState(resource: model.resource, title: "Не удалось загрузить статус удаления", retry: load)
                     ProfileSaveError(message: model.errorMessage)
-                } else { ProgressView().frame(maxWidth: .infinity) }
+                } else { LoadingSpinner().frame(maxWidth: .infinity) }
                 if isSaving { ProgressView().frame(maxWidth: .infinity) }
             }
         }
@@ -387,7 +387,7 @@ struct ProfileDeletionView: View {
         .navigationTitle("Удаление аккаунта")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { if !isSaving { await load() } }
+        .pullToRefresh { if !isSaving { await load() } }
         .task {
             if model == nil { model = ProfileDeletionViewModel(account: account, session: env.session) }
             await load()

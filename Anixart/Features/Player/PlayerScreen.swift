@@ -156,7 +156,9 @@ struct PlayerScreen: View {
                             // Look for the other heights before the player opens, so
                             // the quality menu is there from the first frame.
                             Task { @MainActor in
-                                let all = await KodikQuality.variants(for: url)
+                                let all = KodikQuality.limited(
+                                    await KodikQuality.variants(for: url),
+                                    toHeight: UserDefaults.standard.integer(forKey: PlaybackPreferenceKey.kodikHeightLimit))
                                 guard resolvedChoice == .kodik, kodikStream == nil else { return }
                                 kodikVariants = all
                                 kodikStream = all.first ?? StreamVariant(url: url)

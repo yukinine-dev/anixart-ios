@@ -12,6 +12,14 @@ import AnixartKit
 enum KodikQuality {
     private static let heights = [1080, 720, 480, 360]
 
+    /// Drops the rungs above `limit`. A limit of 0, or one that would leave nothing,
+    /// changes nothing.
+    static func limited(_ variants: [StreamVariant], toHeight limit: Int) -> [StreamVariant] {
+        guard limit > 0 else { return variants }
+        let kept = variants.filter { ($0.height ?? .max) <= limit }
+        return kept.isEmpty ? variants : kept
+    }
+
     /// Tallest first. Always contains `url` itself.
     static func variants(for url: URL) async -> [StreamVariant] {
         let text = url.absoluteString

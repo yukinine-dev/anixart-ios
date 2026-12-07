@@ -24,7 +24,7 @@ struct OwnProfileContent: View {
             if let profileID = env.session.currentProfileID {
                 ProfileView(profileID: profileID, isOwnProfile: true)
             } else if env.session.state == .loading {
-                ProgressView()
+                LoadingSpinner()
             } else {
                 SignInPromptView()
                     .navigationTitle("Профиль")
@@ -39,6 +39,8 @@ struct ProfileView: View {
     @State private var writeRequest = 0
     /// True while the top of the page is on screen, before any scrolling.
     @State private var pageTopShown = true
+    /// False once the banner has mostly scrolled away.
+    @State private var bannerShown = true
     @Environment(AppEnvironment.self) private var env
     @Environment(\.appThemePalette) private var palette
 
@@ -142,7 +144,7 @@ struct ProfileView: View {
                 }
                 .padding(.bottom, Theme.Spacing.section)
             } else if isLoading || model.viewerKey != env.session.viewerKey && errorMessage == nil {
-                ProgressView().padding(.vertical, 80)
+                LoadingSpinner().padding(.vertical, 80)
             } else if let errorMessage {
                 StatusMessageView(
                     title: "Не удалось загрузить профиль",
@@ -165,20 +167,10 @@ struct ProfileView: View {
             }
         }
         // «Написать» floats above the bottom bar once the page has been scrolled, as the
-        // Android button does; its colour is the one measured there.
+        // Android button does.
         .overlay(alignment: .bottomTrailing) {
             if ownsProfile, !pageTopShown, profile != nil {
-                Button { writeRequest += 1 } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "pencil").font(.system(size: 18, weight: .semibold))
-                        Text("Написать").font(.ax(.body, .semibold))
-                    }
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(.horizontal, 24).frame(height: 56)
-                    .background(Color(red: 73 / 255, green: 68 / 255, blue: 88 / 255),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
-                }
+                Button { writeRequest += 1 } label: { WriteButtonFace() }
                 .buttonStyle(.plain)
                 .padding(.trailing, 16)
                 .padding(.bottom, 10)
@@ -187,14 +179,24 @@ struct ProfileView: View {
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: pageTopShown)
+        // Past the banner the status bar turns solid, as on Android, so the page does
+        // not run through the clock.
+        .overlay {
+            VStack(spacing: 0) {
+                palette.background.color.frame(height: Self.statusBarHeight)
+                Spacer(minLength: 0)
+            }
+            .ignoresSafeArea()
+            .opacity(!bannerShown && profile != nil ? 1 : 0)
+            .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: bannerShown)
         // The header colours run under the bar, which stays clear and untitled as on Android.
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        // The refresh runs in its own task: SwiftUI cancels the pull-to-refresh task as
-        // soon as the screen re-renders, which silently threw the new profile away.
-        .refreshable {
-            await Task { await load(force: true) }.value
+        .pullToRefresh {
+            await load(force: true)
             refreshID += 1
         }
         .task(id: ProfileReloadKey(profileID: profileID, profileRevision: env.session.profileRevision,
@@ -267,6 +269,11 @@ struct ProfileView: View {
 
     // MARK: - Identity
 
+    private static var statusBarHeight: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
+    }
+
     /// Beta 3: a coloured header (the cover, or else the avatar's own colours) with a
     /// rounded page-coloured sheet over its lower edge and the avatar straddling it.
     private func identity(_ profile: Profile) -> some View {
@@ -274,6 +281,9 @@ struct ProfileView: View {
             ProfileHeaderBackdrop(coverURL: coverURL, avatarURL: profile.avatarURL, extendsUnderBar: true)
                 .background(alignment: .top) {
                     ScreenVisibilityProbe { pageTopShown = $0 }.frame(height: 1).offset(y: 130)
+                }
+                .background(alignment: .top) {
+                    ScreenVisibilityProbe { bannerShown = $0 }.frame(height: 1).offset(y: 200)
                 }
             VStack(spacing: 8) {
             ProfileAvatarControl(profile: profile, isOwnProfile: ownsProfile) { command in
@@ -490,7 +500,8 @@ struct ProfileView: View {
                             blockAccount = model.viewerAccount
                             pendingBlock = profile
                         } label: {
-                            Label(profile.isBlocked == true ? "Разблокировать" : "Заблокировать", systemImage: "nosign")
+                            DestructiveMenuLabel(title: profile.isBlocked == true ? "Разблокировать" : "Заблокировать",
+                                                 systemImage: "nosign")
                         }
                         .disabled(isChangingRelationship || isLoading || !hasCurrentViewer || model.viewerAccount == nil)
                     }
@@ -1242,7 +1253,7 @@ struct ProfileListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) { statusStrip }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task(id: "\(status.rawValue)-\(sort.rawValue)") {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -1282,9 +1293,10 @@ struct ProfileListView: View {
                         .accessibilityAddTraits(status == candidate ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 4)
+                .padding(4)
                 .limitedRowOverscroll()
             }
+            .clipShape(Capsule())
             .onAppear { proxy.scrollTo(status, anchor: .center) }
             .onChange(of: status) { _, selected in withAnimation { proxy.scrollTo(selected, anchor: .center) } }
         }
@@ -1394,7 +1406,7 @@ struct ProfileVotesView: View {
                 } label: { Image(systemName: "arrow.up.arrow.down") }
             }
         } }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task(id: "\(unrated)-\(sort.rawValue)") {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

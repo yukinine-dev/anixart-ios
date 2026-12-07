@@ -2,7 +2,7 @@ import SwiftUI
 import AnixartKit
 
 /// «Воспроизведение», grouped and worded as on Android. Items that only make sense on
-/// Android (AniXplayer, the system downloader, the backup DNS) are not here.
+/// Android (AniXplayer, the backup DNS) are not here.
 @MainActor
 struct DevicePlaybackSettingsView: View {
     @State private var preferences = PlaybackPreferences()
@@ -16,6 +16,9 @@ struct DevicePlaybackSettingsView: View {
     @AppStorage(ExternalPlayerApp.storageKey) private var externalPlayer = ExternalPlayerApp.ask.rawValue
     @AppStorage(ExternalPlayerApp.qualityKey) private var externalQuality = StreamQualityPick.ask
     @AppStorage(DownloadPreferenceKey.quality) private var downloadQuality = StreamQualityPick.highest
+    @AppStorage(DownloadPreferenceKey.method) private var downloadMethod = DownloadMethod.builtIn.rawValue
+    @AppStorage(PlaybackPreferenceKey.prefersUnofficialSources) private var prefersUnofficialSources = true
+    @AppStorage(PlaybackPreferenceKey.kodikHeightLimit) private var kodikHeightLimit = 0
 
     private static let heights = [360, 480, 720, 1080, 1440, 2160]
 
@@ -91,16 +94,45 @@ struct DevicePlaybackSettingsView: View {
                     }
                 }
                 group("Загрузка видео") {
-                    SettingsPageCard {
+                    SettingsPageCard(position: .first) {
+                        SettingsValueRow(title: "Способ загрузки видео",
+                                         value: (DownloadMethod(rawValue: downloadMethod) ?? .builtIn).title) {
+                            Picker("Способ загрузки видео", selection: $downloadMethod) {
+                                ForEach(DownloadMethod.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                        }
+                    }
+                    SettingsPageCard(position: .last) {
                         qualityRow("Приоритет качества при скачивании", selection: $downloadQuality, asks: true)
                     }
                 }
                 group("Дополнительно") {
-                    SettingsPageCard {
+                    SettingsPageCard(position: .first) {
                         SettingsSwitchRow(title: "Продолжать с прошлого просмотра",
                                           detail: "Кнопка «Смотреть» становится «Продолжить», а серии сразу открываются в озвучке и источнике прошлого просмотра",
                                           isOn: $continuesFromLast)
                     }
+                    SettingsPageCard(position: .last) {
+                        SettingsSwitchRow(title: "Непроверенные источники",
+                                          detail: "По умолчанию переходить к вариантам из непроверенных источников",
+                                          isOn: $prefersUnofficialSources)
+                    }
+                }
+                group("Источники видео") {
+                    SettingsPageCard {
+                        SettingsValueRow(title: "Качество видео Kodik",
+                                         value: kodikHeightLimit == 0 ? "Высокое" : "Среднее") {
+                            Picker("Качество видео Kodik", selection: $kodikHeightLimit) {
+                                Text("Высокое").tag(0)
+                                Text("Среднее, не выше 480p").tag(480)
+                            }
+                        }
+                    }
+                    // Android's «Среднее» also drops the advert; here the stream only
+                    // exists after it, so the page must not promise that.
+                    Text("Реклама Kodik на iPhone показывается при любом выборе: без неё ссылка на видео не выдаётся.")
+                        .font(.ax(.footnote)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.top, 6)
                 }
             }
             .padding()

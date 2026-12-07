@@ -55,7 +55,7 @@ struct ProfileChannelView: View {
         .navigationTitle(viewer == env.session.viewerKey ? (channel?.title ?? "Канал") : "Канал")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await load(); await articles?.reload() }
+        .pullToRefresh { await load(); await articles?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -115,7 +115,7 @@ struct ProfileArticlePreviewRow: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(article.isDeleted == true ? "Запись удалена" : text).font(.ax(.body)).foregroundStyle(.primary).lineLimit(5)
             HStack {
-                Text(ProfileDate.dateTime(article.creationDate))
+                Text(ProfileDate.ago(article.creationDate))
                 Spacer()
                 Label(Format.count(article.commentCount), systemImage: "bubble.left")
                 Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left")

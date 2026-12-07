@@ -93,7 +93,7 @@ struct CustomFilterTabView: View {
             }
         }
         .listStyle(.plain)
-        .refreshable { await currentModel?.paginator.reload() }
+        .pullToRefresh { await currentModel?.paginator.reload() }
         .safeAreaInset(edge: .top) {
             Button {
                 isShowingSettings = true

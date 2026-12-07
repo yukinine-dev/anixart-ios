@@ -16,7 +16,7 @@ struct CatalogView: View {
                 if let model, model.hasCurrentViewer {
                     content(model)
                 } else {
-                    ProgressView()
+                    LoadingSpinner()
                 }
             }
             .navigationTitle("Каталог")
@@ -104,7 +104,7 @@ struct CatalogView: View {
                 }
                 .padding()
             }
-            .refreshable { await model.browse.reload() }
+            .pullToRefresh { await model.browse.reload() }
             .task(id: ObjectIdentifier(model.browse)) { await model.browse.loadFirstPageIfNeeded() }
         }
     }
@@ -153,7 +153,7 @@ struct RelatedReleasesView: View {
         .navigationTitle(context.title(for: related))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
         }

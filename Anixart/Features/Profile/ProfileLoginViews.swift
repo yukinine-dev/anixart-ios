@@ -61,7 +61,7 @@ struct ProfileLoginEditorView: View {
                 }
             }
         }
-        .refreshable { if !isSaving { await load(); await history?.reload() } }
+        .pullToRefresh { if !isSaving { await load(); await history?.reload() } }
         .task {
             guard let account, account.profileID == profileID, env.session.accountKey == account else { return }
             await load()
@@ -240,7 +240,7 @@ struct ProfileLoginHistoryView: View {
         .navigationTitle("История никнейма")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

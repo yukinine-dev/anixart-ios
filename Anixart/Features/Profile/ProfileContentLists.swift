@@ -32,7 +32,7 @@ struct ProfileCollectionsView: View {
             Button { showsSearch = true } label: { Image(systemName: "magnifyingglass") }
         } }
         .navigationDestination(isPresented: $showsSearch) { ProfileCollectionSearchView(viewer: viewer) }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -74,7 +74,7 @@ struct ProfileVideosView: View {
         .navigationTitle("Видео")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

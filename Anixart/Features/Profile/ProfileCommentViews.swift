@@ -55,7 +55,7 @@ struct ProfileCommentsView: View {
             }
             .padding(.vertical, 8).background(.bar)
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task(id: "\(category.rawValue)-\(sort.rawValue)") {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -258,7 +258,7 @@ struct ProfileCommentDetailView: View {
                 }
             }
             .listStyle(.plain)
-            .refreshable { await refresh() }
+            .pullToRefresh { await refresh() }
             if hasCurrentViewer, location != nil, comment?.isDeleted != true {
                 ProfileCommentComposer(draft: $composer.message, isSpoiler: $composer.isSpoiler, viewer: composer.viewer,
                                        replyingTo: composer.replyingTo?.profile?.login,
@@ -402,7 +402,7 @@ struct ProfileCommentsAtLocationView: View {
                 }
             }
             .listStyle(.plain)
-            .refreshable { await paginator?.reload() }
+            .pullToRefresh { await paginator?.reload() }
             .navigationDestination(item: $openedThread) { comment in
                 ProfileCommentDetailView(commentID: comment.threadRootID, category: location.category,
                                          preloaded: comment.threadRootID == comment.id ? comment : nil,
@@ -608,13 +608,23 @@ struct ProfileCommentComposer: View {
                 }
                 TextField("Ваш комментарий", text: $draft, axis: .vertical).font(.ax(.body)).lineLimit(1...4).padding(.horizontal)
                     .disabled(isSending)
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Button { isSpoiler.toggle() } label: {
                         Label("Спойлер", systemImage: isSpoiler ? "eye.slash.fill" : "eye.slash")
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background {
+                                if isSpoiler { Capsule().fill(Theme.accent.opacity(0.22)) }
+                                else { Capsule().stroke(.quaternary, lineWidth: 1) }
+                            }
                             .foregroundStyle(isSpoiler ? Theme.accent : Color.primary)
                     }
                     .buttonStyle(.plain)
-                    Link("Правила", destination: AnixartEnvironment.webBaseURL.appendingPathComponent("rules"))
+                    Link(destination: AnixartEnvironment.webBaseURL.appendingPathComponent("rules")) {
+                        Label("Правила", systemImage: "list.clipboard")
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
+                            .foregroundStyle(Color.primary)
+                    }
                     Spacer()
                     Button(action: onSend) {
                         CommentSendLabel(isSending: isSending)

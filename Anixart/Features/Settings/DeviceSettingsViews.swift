@@ -29,6 +29,11 @@ enum PlaybackPreferenceKey {
     /// «Смотреть» turns into «Продолжить N серию». Separate from the «Продолжить
     /// просмотр» card, as on Android.
     static let continuesFromLast = "playback.continuesFromLast"
+    /// «Непроверенные источники»: «Смотреть» goes straight to the voiceovers. Off puts
+    /// the official services first. On by default, which is what iOS always did.
+    static let prefersUnofficialSources = "playback.prefersUnofficialSources"
+    /// Tallest Kodik picture to offer; 0 offers everything the episode has.
+    static let kodikHeightLimit = "playback.kodikHeightLimit"
 }
 
 enum AppColorSchemePreference: String, CaseIterable, Identifiable {

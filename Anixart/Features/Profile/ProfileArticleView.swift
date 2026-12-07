@@ -75,6 +75,7 @@ struct ProfileArticleView: View {
         .navigationTitle("Запись")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { articleMenu } }
+        .hidesBottomBar()
         .collapsesHeader($barHidden)
         .toolbar(barHidden ? .hidden : .visible, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
@@ -104,7 +105,7 @@ struct ProfileArticleView: View {
         }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             _ = composer.captureViewer(viewer ?? env.session.viewerKey)
@@ -261,7 +262,7 @@ struct ProfileArticleView: View {
                     }
                     .buttonStyle(.plain)
                 } else { Text("Запись").font(.ax(.headline)) }
-                Text(ProfileDate.dateTime(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
+                Text(ProfileDate.ago(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -462,7 +463,7 @@ struct ProfileArticleRepostsView: View {
             if paginator == nil { paginator = Paginator { page in try await session.sendViewerRequest(ArticleEndpoints.reposts(id: articleID, page: page), for: viewer) } }
             await paginator?.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { paginator = nil } }
     }
 }
