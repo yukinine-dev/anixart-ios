@@ -33,6 +33,7 @@ struct CommentsView: View {
             List {
                 ProfileViewerNotice(viewer: composer.viewer)
                 if hasCurrentViewer, let paginator {
+                    sortHeader(total: paginator.totalCount)
                     PaginatedContent(
                         paginator: paginator,
                         emptyTitle: "Нет комментариев",
@@ -50,6 +51,8 @@ struct CommentsView: View {
                 }
             }
             .listStyle(.plain)
+            // Android separates comments by space only.
+            .listRowSeparator(.hidden)
             .pullToRefresh { await paginator?.reload() }
 
             CommentComposerBar(composer: composer) { await send() }
@@ -58,17 +61,6 @@ struct CommentsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openThread) { comment in
             CommentThreadView(comment: comment, releaseID: releaseID, viewer: composer.viewer)
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Сортировка", selection: $sort) {
-                        ForEach(ProfileCommentSort.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                }
-            }
         }
         .task(id: sort) {
             let viewer = composer.captureViewer(env.session.viewerKey)
@@ -96,6 +88,31 @@ struct CommentsView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    /// «N всего» and the sort pill above the first comment, as on Android.
+    private func sortHeader(total: Int?) -> some View {
+        HStack(spacing: 12) {
+            Text(total.map { "\(Format.count($0)) всего" } ?? " ")
+                .font(.ax(.subheadline)).foregroundStyle(.secondary).monospacedDigit()
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Сортировка", selection: $sort) {
+                    ForEach(ProfileCommentSort.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                    Text(ProfileCommentSort(rawValue: sort)?.title ?? "").lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                }
+                .font(.ax(.subheadline, .medium)).foregroundStyle(Color.primary)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(Color.primary.opacity(0.09), in: Capsule())
+            }
+            .accessibilityLabel("Сортировка")
+        }
+        .listRowSeparator(.hidden)
     }
 
     /// The server toggles repeated `1` / `2` requests, as the Android arrows do.
@@ -252,14 +269,16 @@ struct CommentRow: View {
     @State private var showsActions = false
     @State private var showsVoters = false
     @State private var report: ProfileReportPresentation?
+    @State private var openedProfileID: Int?
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
-    /// The author's profile, opened from the avatar or the name.
+    /// The author's profile, opened from the avatar or the name. A button and not a
+    /// NavigationLink: inside a List row a link draws a chevron and splits the row in two.
     @ViewBuilder
     private func profileLink<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
         if let id = comment.profile?.id, id > 0 {
-            NavigationLink { ProfileView(profileID: id, viewer: env.session.viewerKey) } label: { label() }
+            Button { openedProfileID = id } label: { label() }
                 .buttonStyle(.plain)
         } else {
             label()
@@ -381,6 +400,9 @@ struct CommentRow: View {
             NavigationStack { ProfileVotersView(source: .comment(comment.id, .releases), viewer: env.session.viewerKey) }
         }
         .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .navigationDestination(item: $openedProfileID) { id in
+            ProfileView(profileID: id, viewer: env.session.viewerKey)
+        }
         // A thread line leaves the avatar and curves into «Показать N ответов».
         .background(alignment: .topLeading) {
             if (comment.replyCount ?? 0) > 0 {

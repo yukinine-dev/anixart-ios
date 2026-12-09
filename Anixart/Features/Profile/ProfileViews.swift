@@ -179,11 +179,11 @@ struct ProfileView: View {
             }
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: pageTopShown)
-        // Past the banner the status bar turns solid, as on Android, so the page does
-        // not run through the clock.
+        // Past the banner the top turns solid, as on Android, down to the row of the back
+        // and search buttons, so the page runs neither through the clock nor under the buttons.
         .overlay {
             VStack(spacing: 0) {
-                palette.background.color.frame(height: Self.statusBarHeight)
+                palette.background.color.frame(height: Self.statusBarHeight + 56)
                 Spacer(minLength: 0)
             }
             .ignoresSafeArea()

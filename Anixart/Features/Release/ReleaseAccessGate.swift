@@ -55,7 +55,7 @@ private struct ReleaseAccessGate: ViewModifier {
             StickerDialog(
                 sticker: "sticker_4", title: "Возрастное ограничение",
                 message: "Для просмотра подтвердите, что Вам уже исполнилось 18 лет",
-                footnote: "После подтверждения это сообщение больше не будет показываться до выхода из аккаунта.",
+                footnote: "После ответа «Да, мне есть 18» это предупреждение больше не появится.",
                 secondaryTitle: "Назад", primaryTitle: "Да, мне есть 18",
                 onSecondary: { showsConfirmation = false },
                 onPrimary: {

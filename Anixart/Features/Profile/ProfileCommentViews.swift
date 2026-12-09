@@ -475,11 +475,6 @@ struct ProfileCommentRow: View {
     /// The record's author; their comments carry an «Автор» tag.
     var authorProfileID: Int? = nil
     private var isByAuthor: Bool { authorProfileID != nil && comment.profile?.id == authorProfileID }
-    /// Many likes frame the comment, on records only.
-    private var isPopular: Bool {
-        (contextCategory ?? comment.category) == .articles
-            && (comment.voteCount ?? 0) >= ProfileCommentPreviewCard.highlightScore
-    }
     @State private var revealsSpoiler = false
     /// A NavigationLink inside a List row draws a disclosure chevron and splits the
     /// row into columns, so the profile is opened from buttons instead.
@@ -545,14 +540,6 @@ struct ProfileCommentRow: View {
             }
         }
         .padding(.vertical, 8)
-        .padding(.horizontal, isPopular ? 10 : 0)
-        .background {
-            if isPopular {
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.listColor(.watching).opacity(0.08))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Theme.listColor(.watching).opacity(0.6), lineWidth: 1))
-            }
-        }
         .profileCommentContext(comment, category: contextCategory ?? comment.category, viewer: viewer)
         .navigationDestination(item: $openedProfileID) { id in
             ProfileView(profileID: id, viewer: viewer)

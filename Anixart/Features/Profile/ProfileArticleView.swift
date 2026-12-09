@@ -36,7 +36,10 @@ struct ProfileArticleView: View {
         ScrollView {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let article {
-                VStack(alignment: .leading, spacing: 24) {
+                // As on Android: the record and its comments are two black cards on a slightly
+                // lighter page, the first rounded at the bottom and the second at the top.
+                VStack(alignment: .leading, spacing: 10) {
+                  VStack(alignment: .leading, spacing: 24) {
                     articleHeader(article)
                     if article.isDeleted == true {
                         StatusMessageView(title: "Запись удалена", systemImage: "doc")
@@ -59,15 +62,28 @@ struct ProfileArticleView: View {
                             .buttonStyle(.plain)
                         }
                         articleActions(article)
-                        inlineComments(article)
                     }
+                  }
+                  .padding(20)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .background(Color(.systemBackground),
+                              in: UnevenRoundedRectangle(bottomLeadingRadius: 28, bottomTrailingRadius: 28, style: .continuous))
+                  if article.isDeleted != true {
+                    VStack(alignment: .leading, spacing: 16) { inlineComments(article) }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.systemBackground),
+                                    in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
+                  }
+                  VStack(alignment: .leading, spacing: 24) {
                     if let error = resource.errorMessage {
                         StatusMessageView(title: "Не удалось обновить запись", message: error, retry: load)
                     }
                     if let error = actionError ?? composer.errorMessage { ProfileSaveError(message: error) }
+                  }
+                  .padding(.horizontal, 20)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.06))
             } else if viewer == nil || viewer == env.session.viewerKey {
                 ProfileResourceState(resource: resource, title: "Не удалось загрузить запись", retry: load)
             }
@@ -180,8 +196,6 @@ struct ProfileArticleView: View {
 
     @ViewBuilder
     private func inlineComments(_ article: Article) -> some View {
-        // As on Android: a band closes the record, then the comments continue the same page.
-        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 8).padding(.horizontal, -20)
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Комментарии").font(.ax(.title3, .semibold))
@@ -189,7 +203,7 @@ struct ProfileArticleView: View {
             }
             Spacer(minLength: 0)
             Button("Показать все") { showsAllComments = true }
-            .buttonStyle(.plain).foregroundStyle(.tint)
+            .buttonStyle(.plain).foregroundStyle(.primary)
             .font(.ax(.subheadline, .medium))
         }
         if let response = comments.value {
@@ -244,6 +258,10 @@ struct ProfileArticleView: View {
 
     private func articleHeader(_ article: Article) -> some View {
         HStack(spacing: 14) {
+            if article.isPinned == true {
+                Image(systemName: "pin.fill").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(45)).accessibilityLabel("Закреплено")
+            }
             Avatar(url: AnixartURL.image(article.channel?.avatar ?? article.author?.avatar), size: 48)
             VStack(alignment: .leading, spacing: 4) {
                 if let channel = article.channel {
@@ -262,7 +280,8 @@ struct ProfileArticleView: View {
                     }
                     .buttonStyle(.plain)
                 } else { Text("Запись").font(.ax(.headline)) }
-                Text(ProfileDate.ago(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
+                Text(article.creationDate.flatMap { $0 > 0 ? Format.dateTime(Date(timeIntervalSince1970: TimeInterval($0))) : nil }
+                     ?? ProfileDate.ago(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }

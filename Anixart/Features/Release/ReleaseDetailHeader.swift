@@ -26,6 +26,14 @@ struct ReleaseDetailHeader: View {
     /// How far the backdrop reaches above the page, behind the bars.
     static let backdropExtension: CGFloat = 240
 
+    /// The same hue at a saturation and brightness that still read after being laid thin.
+    private static func vivid(_ color: Color?) -> Color {
+        guard let color else { return .clear }
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(color).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return .clear }
+        return Color(hue: Double(hue), saturation: min(1, max(0.75, Double(saturation) * 1.3)), brightness: 0.85)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Android paints the poster itself, enlarged and heavily dimmed, behind the
@@ -60,11 +68,14 @@ struct ReleaseDetailHeader: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: Self.backdropHeight + (extendsBackdrop ? Self.backdropExtension : 0))
                 .clipped()
-                .overlay { Color.black.opacity(0.82) }
+                .overlay { Color.black.opacity(0.86) }
                 // Android washes the header with two colors of the poster, one from each
-                // side («Студсовет»: red on the left, blue on the right).
+                // side («Студсовет»: red on the left, blue on the right). Measured on that
+                // page against the same screen here: brightness matched, but saturation was
+                // 0.5-0.65 there and 0.2 here, so the wash is a vivid colour and carries
+                // the tint instead of the dimmed picture.
                 .overlay {
-                    LinearGradient(colors: [(leftWash ?? .clear).opacity(0.25), (rightWash ?? .clear).opacity(0.25)],
+                    LinearGradient(colors: [Self.vivid(leftWash).opacity(0.28), Self.vivid(rightWash).opacity(0.28)],
                                    startPoint: .leading, endPoint: .trailing)
                 }
                 .overlay(alignment: .bottom) {

@@ -75,8 +75,8 @@ struct ProfileContactButton: View {
         .disabled(viewer != env.session.viewerKey)
         .profileInfoPresentation($infoPresentation, source: .contacts, title: "Контакты") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Связаться с \(profile.displayLogin)").font(.ax(.headline))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Отправить сообщение").font(.ax(.title2))
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
                 if contacts.isEmpty {
                     Text(profile.isSocialHidden == true ? "Пользователь скрыл публичные контакты." : "Пользователь не указал публичные контакты.")
                         .font(.ax(.subheadline)).foregroundStyle(.secondary)
@@ -91,7 +91,7 @@ struct ProfileContactButton: View {
                             }
                             else if contact.name == "Discord" { UIPasteboard.general.string = contact.value; copiedDiscord = true }
                         } label: {
-                            contactRow(contact.name, value: contact.value) {
+                            contactRow(contact.name) {
                                 Image(contact.icon).resizable().scaledToFit().frame(width: 28, height: 28)
                             }
                         }.buttonStyle(.plain)
@@ -104,19 +104,14 @@ struct ProfileContactButton: View {
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { infoPresentation = nil; copiedDiscord = false } }
     }
 
-    /// One network per card, aligned to the leading edge.
-    private func contactRow<Icon: View>(_ title: String, value: String?, @ViewBuilder icon: () -> Icon) -> some View {
-        HStack(spacing: 14) {
-            icon()
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ax(.body, .medium))
-                if let value { Text(value).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(1) }
-            }
+    /// One network per line, the way Android lists them: icon and the network's name.
+    private func contactRow<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 24) {
+            icon().frame(width: 28, height: 28)
+            Text(title == "VK" ? "ВКонтакте" : title).font(.ax(.title3))
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
