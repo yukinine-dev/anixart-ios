@@ -22,8 +22,6 @@ struct PlayerPickerSheet: View {
     let alternativeSourceName: String?
     let onContinue: (PlayerChoice) -> Void
 
-    /// The player used last time; its button is the highlighted one.
-    @State private var preferred: PlayerChoice = .web
     @State private var alwaysAsk = true
 
     var body: some View {
@@ -56,10 +54,10 @@ struct PlayerPickerSheet: View {
 
                 Button { dismiss() } label: {
                     Text("Отмена")
-                        .font(.ax(.body, .medium))
+                        .font(.ax(.body))
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.primary.opacity(0.1), in: Capsule())
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -68,40 +66,39 @@ struct PlayerPickerSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.fraction(0.68), .large])
-        .onAppear {
-            preferred = isAvailable(preferences.choice) ? preferences.choice : .web
-            alwaysAsk = preferences.alwaysAsk
-        }
+        .onAppear { alwaysAsk = preferences.alwaysAsk }
     }
 
     /// One tap picks the player and starts it, as in an iOS action dialog.
     private func optionButton(_ option: PlayerChoice) -> some View {
         let available = isAvailable(option)
-        let isPreferred = preferred == option
         return Button {
             preferences.save(choice: option, alwaysAsk: alwaysAsk)
             onContinue(option)
             dismiss()
         } label: {
-            VStack(spacing: 3) {
-                Text(option.title).font(.ax(.body, .semibold))
-                Text(summary(for: option, available: available))
-                    .font(.ax(.footnote))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            // A row with a chevron: it opens the player, it is not a selection to confirm.
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(option.title).font(.ax(.body, .semibold))
+                    Text(summary(for: option, available: available))
+                        .font(.ax(.footnote))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.ax(.footnote, .semibold)).foregroundStyle(.tertiary)
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
-            .background(isPreferred ? Theme.accent.opacity(0.28) : Color.primary.opacity(0.1),
-                        in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .opacity(available ? 1 : 0.45)
         }
         .buttonStyle(.plain)
         .disabled(!available)
-        .accessibilityAddTraits(isPreferred ? .isSelected : [])
     }
 
     /// Only the web player can show a hosting's own page; the other two need a
