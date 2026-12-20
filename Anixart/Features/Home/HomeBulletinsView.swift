@@ -10,30 +10,58 @@ struct HomeBulletinsView: View {
     @State private var bulletins: [HomeBulletin] = []
     @State private var dismissed: Set<Int> = []
     @State private var information: String?
+    @State private var openedRelease: Int?
+    @State private var openedCollection: Int?
     @State private var loadedViewer: ProfileViewerKey?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if loadedViewer == env.session.viewerKey {
                 ForEach(bulletins.filter { !dismissed.contains($0.id) }) { bulletin in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .top) {
-                            if let title = bulletin.title { Text(title).font(.ax(.headline)) }
-                            Spacer(minLength: 0)
-                            if bulletin.dismissible != false {
-                                Button { dismissed.insert(bulletin.id) } label: { Image(systemName: "xmark") }
-                                    .accessibilityLabel("Скрыть объявление")
+                    HStack(alignment: .top, spacing: 12) {
+                        if let url = AnixartURL.image(bulletin.icon?.url) {
+                            CachedAsyncImage(url: url, maxPixelSize: 80) { $0.resizable().scaledToFit() } placeholder: {
+                                Image(systemName: "sparkles").foregroundStyle(Theme.accent)
+                            }
+                            .frame(width: 40, height: 40)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let title = bulletin.title {
+                                    Text(title).font(.ax(.subheadline, .medium)).lineLimit(2)
+                                }
+                                if let text = bulletin.text {
+                                    Text(text).font(.ax(.caption)).foregroundStyle(.secondary).lineLimit(6)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if let action = bulletin.action { perform(action) } }
+                            if let buttons = bulletin.buttons, !buttons.isEmpty {
+                                HStack(spacing: 8) {
+                                    ForEach(Array(buttons.prefix(2).enumerated()), id: \.offset) { _, button in
+                                        actionLink(button.action, title: button.text)
+                                            .font(.ax(.subheadline, .medium))
+                                            .buttonStyle(.bordered)
+                                            .tint(Theme.accent)
+                                    }
+                                }
+                                .padding(.top, 4)
                             }
                         }
-                        if let text = bulletin.text { Text(text).font(.ax(.subheadline)) }
-                        if let action = bulletin.action { actionLink(action, title: "Открыть") }
-                        ForEach(Array((bulletin.buttons ?? []).enumerated()), id: \.offset) { _, button in
-                            actionLink(button.action, title: button.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if bulletin.dismissible != false {
+                            Button { dismissed.insert(bulletin.id) } label: {
+                                Image(systemName: "xmark").font(.ax(.caption)).frame(width: 32, height: 32)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Скрыть объявление")
+                        } else if bulletin.action != nil {
+                            Image(systemName: "chevron.right").font(.ax(.caption)).foregroundStyle(.secondary)
                         }
                     }
                     .padding(16)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                    .buttonStyle(.borderless)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
@@ -41,6 +69,12 @@ struct HomeBulletinsView: View {
         }
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
+        .navigationDestination(item: $openedRelease) { id in
+            ReleaseDetailView(releaseID: id, viewer: env.session.viewerKey)
+        }
+        .navigationDestination(item: $openedCollection) { id in
+            CollectionByIDView(collectionID: id, viewer: env.session.viewerKey)
+        }
         .alert("Информация", isPresented: Binding(get: { information != nil }, set: { if !$0 { information = nil } })) {
             Button("Закрыть", role: .cancel) { information = nil }
         } message: { Text(information ?? "") }
@@ -68,25 +102,25 @@ struct HomeBulletinsView: View {
         }
     }
 
-    @ViewBuilder private func actionLink(_ action: HomeBulletin.Action, title: String) -> some View {
+    private func actionLink(_ action: HomeBulletin.Action, title: String) -> some View {
+        Button(title) { perform(action) }
+    }
+
+    private func perform(_ action: HomeBulletin.Action) {
         let value = action.value ?? ""
         switch action.type {
-        case 1:
-            Button(title) { information = value }
+        case 1, 2:
+            information = value
         case 3:
-            if let id = Int(value), id > 0 {
-                NavigationLink(title) { ReleaseDetailView(releaseID: id, viewer: env.session.viewerKey) }
-            }
+            if let id = Int(value), id > 0 { openedRelease = id }
         case 4:
-            if let id = Int(value), id > 0 {
-                NavigationLink(title) { CollectionByIDView(collectionID: id, viewer: env.session.viewerKey) }
-            }
+            if let id = Int(value), id > 0 { openedCollection = id }
         case 5:
             if let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                Button(title) { openURL(url) }
+                openURL(url)
             }
         default:
-            EmptyView()
+            break
         }
     }
 
