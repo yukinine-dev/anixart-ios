@@ -25,6 +25,7 @@ struct HomeTabListView: View {
 
     var body: some View {
         List {
+            HomeBulletinsView()
             if let model = currentModel {
                 ReleasePaginatedContent(
                     paginator: model.paginator,

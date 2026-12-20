@@ -74,6 +74,7 @@ struct CustomFilterTabView: View {
 
     private func list(for filter: CustomTabFilter) -> some View {
         List {
+            HomeBulletinsView()
             if let model = currentModel, model.filter == filter.filterRequest {
                 ReleasePaginatedContent(
                     paginator: model.paginator,
