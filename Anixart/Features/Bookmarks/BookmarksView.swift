@@ -5,6 +5,12 @@ import AnixartKit
 /// collections, history, favourites, then the five watch lists.
 @MainActor
 struct BookmarksView: View {
+    @State private var tabScrollRevision = 0
+    @Environment(\.sectionScrollRevision) private var rootScrollRevision
+    @Environment(\.rootSearchRevision) private var searchRevision
+    @State private var showsSearch = false
+    @State private var showsSettings = false
+    @Environment(\.rootResetRevision) private var resetRevision
     @Environment(AppEnvironment.self) private var env
     @State private var tab = BookmarkTab.defaultSelection(storageKey: UserDefaults.standard.string(forKey: DeviceAppearancePreferenceKey.defaultBookmarks))
     @AppStorage(DeviceAppearancePreferenceKey.defaultBookmarks) private var defaultTab = BookmarkTab.favorites.storageKey
@@ -15,7 +21,7 @@ struct BookmarksView: View {
     @State private var selectionMotion = SelectionMotionIntent<BookmarkTab>()
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
-    enum BookmarkTab: Hashable, CaseIterable {
+    enum BookmarkTab: Hashable, CaseIterable, Sendable {
         case collections, history, favorites
         case list(ProfileListStatus)
 
@@ -61,36 +67,26 @@ struct BookmarksView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                BrowsingHeader(onSettings: { showsSettings = true })
                 if env.session.isSignedIn {
-                    signedInContent
+                    signedInContent.environment(\.sectionScrollRevision, rootScrollRevision + tabScrollRevision)
                 } else {
                     SignInPromptView(
                         message: "Закладки, история и избранное привязаны к аккаунту."
                     )
                 }
             }
+            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .navigationDestination(isPresented: $showsSearch) { BookmarkSearchView(tab: tab, sort: sort) }
+            .onChange(of: searchRevision) { old, new in if new > old { showsSearch = true } }
             .navigationTitle("Закладки")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if env.session.isSignedIn {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if tab.supportsSorting {
-                            Menu {
-                                Picker("Сортировка", selection: $sort) {
-                                    ForEach(BookmarkSort.allCases) { option in
-                                        Text(option.title).tag(option)
-                                    }
-                                }
-                            } label: {
-                                Image(systemName: "arrow.up.arrow.down")
-                            }
-                        }
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .onChange(of: defaultTab) { _, value in tab = BookmarkTab.defaultSelection(storageKey: value) }
         }
+        .id(resetRevision)
+        .onChange(of: resetRevision) { _, _ in showsSearch = false }
     }
 
     private var signedInContent: some View {
@@ -112,6 +108,10 @@ struct BookmarksView: View {
                             .buttonStyle(.plain)
                             .onKeyPress(.return) { select(candidate, fromKeyboard: true); return .handled }
                             .onKeyPress(.space) { select(candidate, fromKeyboard: true); return .handled }
+                            .contextMenu {
+                                Button("Сделать вкладкой по умолчанию", systemImage: "pin") { defaultTab = candidate.storageKey }
+                                    .disabled(defaultTab == candidate.storageKey)
+                            }
                             .id(candidate)
                             .accessibilityAddTraits(tab == candidate ? [.isSelected] : [])
                         }
@@ -126,6 +126,17 @@ struct BookmarksView: View {
                 }
             }
 
+            if tab.supportsSorting {
+                HStack {
+                    Spacer()
+                    Menu {
+                        Picker("Сортировка", selection: $sort) {
+                            ForEach(BookmarkSort.allCases) { Text($0.title).tag($0) }
+                        }
+                    } label: { Label("Сортировка", systemImage: "arrow.up.arrow.down") }
+                    .font(.ax(.subheadline)).padding(.horizontal).padding(.bottom, 8)
+                }
+            }
             Divider()
 
             Group {
@@ -149,7 +160,7 @@ struct BookmarksView: View {
     }
 
     private func select(_ candidate: BookmarkTab, fromKeyboard: Bool = false) {
-        guard tab != candidate else { return }
+        guard tab != candidate else { tabScrollRevision += 1; return }
         selectionMotion.register(candidate, fromKeyboard: fromKeyboard)
         motion.perform(animated: !fromKeyboard) { tab = candidate }
     }
@@ -178,32 +189,37 @@ struct BookmarkReleaseList: View {
     }
 
     var body: some View {
-        List {
-            if let model, model.hasCurrentViewer, model.kind == kind, model.sort == sort {
-                if let error = model.actionError {
-                    Text(error).font(.ax(.subheadline)).foregroundStyle(.red)
-                }
-                PaginatedContent(
-                    paginator: model.paginator,
-                    emptyTitle: emptyTitle,
-                    emptyMessage: emptyMessage
-                ) { release in
-                    ReleaseListRow(release: release, style: .plain, showsWatchHistory: kind == .history) { actionTarget = release }
-                    .onTapGesture { opened = release }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 12))
-                    .swipeActions(edge: .trailing) {
-                        if case .history = kind {
-                            Button("Убрать", role: .destructive) {
-                                Task { await model.removeFromHistory(releaseID: release.id) }
+        SectionScrollContainer {
+            List {
+                SectionStartAnchor()
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                if let model, model.hasCurrentViewer, model.kind == kind, model.sort == sort {
+                    if let error = model.actionError {
+                        Text(error).font(.ax(.subheadline)).foregroundStyle(.red)
+                    }
+                    PaginatedContent(
+                        paginator: model.paginator,
+                        emptyTitle: emptyTitle,
+                        emptyMessage: emptyMessage
+                    ) { release in
+                        ReleaseListRow(release: release, style: .plain, showsWatchHistory: kind == .history) { actionTarget = release }
+                        .onTapGesture { opened = release }
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 12))
+                        .swipeActions(edge: .trailing) {
+                            if case .history = kind {
+                                Button("Убрать", role: .destructive) {
+                                    Task { await model.removeFromHistory(releaseID: release.id) }
+                                }
+                                .disabled(model.removingIDs.contains(release.id))
                             }
-                            .disabled(model.removingIDs.contains(release.id))
                         }
                     }
                 }
             }
         }
+        .environment(\.defaultMinListRowHeight, 1)
         .listStyle(.plain)
         .refreshable { await model?.reload() }
         .navigationDestination(item: $opened) { release in

@@ -75,23 +75,28 @@ struct CustomFilterTabView: View {
     }
 
     private func list(for filter: CustomTabFilter) -> some View {
-        List {
-            if let model = currentModel, model.filter == filter.filterRequest {
-                PaginatedContent(
-                    paginator: model.paginator,
-                    emptyTitle: "Ничего не найдено",
-                    emptyMessage: "К сожалению, не удалось ничего найти по заданным фильтрам"
-                ) { release in
-                    ReleaseListRow(release: release) { listTarget = release }
-                        .onTapGesture { opened = release }
-                        // The row draws its own card, so the list must not draw a
-                        // background or a separator behind it.
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+        SectionScrollContainer {
+            List {
+                SectionStartAnchor()
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                if let model = currentModel, model.filter == filter.filterRequest {
+                    PaginatedContent(
+                        paginator: model.paginator,
+                        emptyTitle: "Ничего не найдено",
+                        emptyMessage: "К сожалению, не удалось ничего найти по заданным фильтрам"
+                    ) { release in
+                        ReleaseListRow(release: release) { listTarget = release }
+                            .onTapGesture { opened = release }
+                            // The row draws its own card, so the list must not draw a
+                            // background or a separator behind it.
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                    }
                 }
             }
         }
+        .environment(\.defaultMinListRowHeight, 1)
         .listStyle(.plain)
         .refreshable { await currentModel?.paginator.reload() }
         .safeAreaInset(edge: .top) {

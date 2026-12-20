@@ -7,31 +7,11 @@ struct RootView: View {
     @State private var selection: Tab = LaunchScreen.current.tab
     @State private var homeNavigationRevision = 0
 
-    enum Tab: Hashable, CaseIterable {
-        // The original app has exactly these five root tabs; catalogue browsing
-        // belongs to Home/search/filter routes, never to an additional root tab.
-        case home, discover, bookmarks, feed, profile
-
-        var title: String {
-            switch self {
-            case .home: return "Главная"
-            case .discover: return "Обзор"
-            case .bookmarks: return "Закладки"
-            case .feed: return "Лента"
-            case .profile: return "Профиль"
-            }
-        }
-
-        var systemImage: String {
-            switch self {
-            case .home: return "house"
-            case .discover: return "safari"
-            case .bookmarks: return "bookmark"
-            case .feed: return "rectangle.topthird.inset.filled"
-            case .profile: return "person.crop.circle"
-            }
-        }
-    }
+    typealias Tab = MainNavigationTab
+    @State private var searchRevisions: [Tab: Int] = [:]
+    @State private var resetRevisions: [Tab: Int] = [:]
+    @State private var sectionIsAtTop: [Tab: Bool] = [:]
+    @State private var scrollRevisions: [Tab: Int] = [:]
 
     var body: some View {
         Group {
@@ -46,6 +26,8 @@ struct RootView: View {
                 KodikProbeScreen(releaseID: id)
             case .profile where env.session.currentProfileID == nil:
                 NavigationStack { SampleProfileScreen() }
+            case .profile:
+                ProfileTabView()
             default:
                 tabs
             }
@@ -67,16 +49,29 @@ struct RootView: View {
         TabView(selection: $selection) {
             ForEach(Tab.allCases, id: \.self) { tab in
                 tabContent(tab)
-                    .tabItem { Label(tab.title, systemImage: tab.systemImage) }
                     .tag(tab)
+                    .environment(\.rootResetRevision, resetRevisions[tab, default: 0])
+                    .environment(\.sectionTopFeedback, { atTop in sectionIsAtTop[tab] = atTop })
+                    .environment(\.rootSearchRevision, searchRevisions[tab, default: 0])
+                    .environment(\.sectionScrollRevision, scrollRevisions[tab, default: 0])
             }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FloatingNavigationBar(selection: selection, onSelect: { tab in
+                if selection == tab {
+                    if sectionIsAtTop[tab, default: true] { resetRevisions[tab, default: 0] += 1 }
+                    scrollRevisions[tab, default: 0] += 1
+                }
+                else { selection = tab }
+            }, onSearch: { searchRevisions[selection, default: 0] += 1 })
         }
     }
 
     private var homeAction: RootHomeAction? {
         switch LaunchScreen.current {
         case .release, .randomRelease, .player, .kodik: return nil
-        case .profile where env.session.currentProfileID == nil: return nil
+        case .profile: return nil
         default:
             return RootHomeAction {
                 homeNavigationRevision += 1
@@ -92,7 +87,6 @@ struct RootView: View {
         case .discover: DiscoverView()
         case .bookmarks: BookmarksView()
         case .feed: FeedView()
-        case .profile: ProfileTabView().badge(env.session.unreadNotifications)
         }
     }
 }
@@ -152,7 +146,6 @@ enum LaunchScreen: Equatable {
 
     var tab: RootView.Tab {
         switch self {
-        case .profile: return .profile
         case .feed: return .feed
         default: return .home
         }
@@ -183,13 +176,33 @@ struct RandomReleaseScreen: View {
             if model == nil { model = RandomReleaseViewModel(session: env.session) }
             if model?.release == nil { await model?.load() }
         }
+        .safeAreaInset(edge: .bottom, alignment: .trailing) {
+            if let model, model.hasCurrentViewer, model.release != nil {
+                VStack(alignment: .trailing, spacing: 8) {
+                    if let error = model.errorMessage {
+                        Text(error).font(.ax(.caption)).foregroundStyle(.red)
+                            .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    Button { Task { await model.load() } } label: {
+                        HStack {
+                            if model.isLoading { ProgressView() }
+                            Label("Ещё случайный", systemImage: "shuffle")
+                        }
+                        .padding(12).glassPill()
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isLoading)
+                }
+                .padding()
+            }
+        }
         .toolbar(.visible, for: .navigationBar)
         .onChange(of: env.session.viewerKey) { _, current in if model?.viewer != current { model?.invalidate() } }
     }
 }
 
 /// Someone's public profile, for the smoke test only: CI has no credentials, so
-/// the Профиль tab would photograph the sign-in prompt rather than the screen
+/// the own-profile route would photograph the sign-in prompt rather than the screen
 /// this is meant to check. Reached only through `-anixart-screen profile`.
 @MainActor
 struct SampleProfileScreen: View {

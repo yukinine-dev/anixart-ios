@@ -243,6 +243,13 @@ extension ReleaseComment {
 }
 
 extension ScheduleResponse {
+    /// Rolls the week forward so the first entry is today, regardless of locale's first weekday.
+    public func startingToday(on date: Date = .now, calendar: Calendar = .current) -> [(title: String, releases: [Release])] {
+        let days = byWeekday
+        let offset = (calendar.component(.weekday, from: date) + 5) % 7
+        return Array(days[offset...] + days[..<offset])
+    }
+
     /// Weekday-ordered schedule, Monday first, as the Android app lays it out.
     public var byWeekday: [(title: String, releases: [Release])] {
         [

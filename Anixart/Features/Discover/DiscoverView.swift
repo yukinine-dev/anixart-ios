@@ -3,6 +3,8 @@ import AnixartKit
 
 @MainActor
 struct DiscoverView: View {
+    @Environment(\.rootSearchRevision) private var searchRevision
+    @Environment(\.rootResetRevision) private var resetRevision
     @Environment(AppEnvironment.self) private var env
     @State private var model: DiscoverViewModel?
     @State private var isShowingSearch = false
@@ -17,20 +19,24 @@ struct DiscoverView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                BrowsingHeader(onSearch: { isShowingSearch = true }, onSettings: { isShowingSettings = true })
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                        if let model, model.hasCurrentViewer, !model.banners.isEmpty {
-                            BannerCarousel(banners: model.banners, viewer: model.viewer)
+                BrowsingHeader(onSettings: { isShowingSettings = true })
+                SectionScrollContainer {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                            SectionStartAnchor()
+                            if let model, model.hasCurrentViewer, !model.banners.isEmpty {
+                                BannerCarousel(banners: model.banners, viewer: model.viewer)
+                            }
+                            shortcuts
+                            if let model, model.hasCurrentViewer { content(model) }
                         }
-                        shortcuts
-                        if let model, model.hasCurrentViewer { content(model) }
+                        .padding(.vertical)
                     }
-                    .padding(.vertical)
                 }
                 .refreshable { await model?.load() }
             }
             .navigationTitle("Обзор")
+            .onChange(of: searchRevision) { old, new in if new > old { isShowingSearch = true } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) { HomeSearchView() }
             .navigationDestination(item: $appliedFilter) { request in
@@ -63,6 +69,8 @@ struct DiscoverView: View {
                 opened = nil; actionTarget = nil; isShowingRecommendationHelp = false
             }
         }
+        .id(resetRevision)
+        .onChange(of: resetRevision) { _, _ in isShowingSearch = false; opened = nil; appliedFilter = nil }
     }
 
     private var shortcuts: some View {

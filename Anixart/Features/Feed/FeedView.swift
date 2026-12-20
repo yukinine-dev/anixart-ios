@@ -3,8 +3,13 @@ import AnixartKit
 
 @MainActor
 struct FeedView: View {
+    @State private var tabScrollRevision = 0
+    @Environment(\.sectionScrollRevision) private var rootScrollRevision
+    @Environment(\.rootSearchRevision) private var searchRevision
+    @Environment(\.rootResetRevision) private var resetRevision
     @Environment(AppEnvironment.self) private var env
     @State private var model: FeedViewModel?
+    @AppStorage("anixart.feed.selectedTab") private var savedTab = FeedTab.my.rawValue
     @State private var selection: FeedTab = .my
     @State private var path: [FeedRouteContext] = []
     @State private var showsSearch = false
@@ -19,8 +24,7 @@ struct FeedView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                BrowsingHeader(onSearch: { showsSearch = true }, onSettings: { showsSettings = true },
-                               searchTitle: "Поиск записей и блогов")
+                BrowsingHeader(onSettings: { showsSettings = true })
                 tabs
                 Divider()
                 Group {
@@ -32,12 +36,14 @@ struct FeedView: View {
                         }
                     } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
+                .environment(\.sectionScrollRevision, rootScrollRevision + tabScrollRevision)
                 .transaction {
                     if selectionMotion.shouldAnimate(selection) {
                         $0.animation = nil; $0.disablesAnimations = true
                     }
                 }
             }
+            .onChange(of: searchRevision) { old, new in if new > old { showsSearch = true } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: FeedRouteContext.self) { context in
                 if let model { FeedDestinationView(context: context, actions: model.actions) }
@@ -53,12 +59,19 @@ struct FeedView: View {
                     onlySubscribedManaged = true
                 }
             }
+            .onAppear {
+                let saved = FeedTab(rawValue: savedTab) ?? .my
+                selection = FeedTab.visibleTabs(signedIn: env.session.isSignedIn).contains(saved) ? saved : .my
+            }
+            .onChange(of: selection) { _, tab in savedTab = tab.rawValue }
             .task(id: loadKey) { await model?.load(selection) }
             .onChange(of: model?.actions.membershipRevision) { _, revision in
                 if let revision, revision > 0 { Task { await model?.rebaseAfterMembershipChange() } }
             }
             .onChange(of: env.session.viewerKey) { _, _ in path = []; showsSearch = false; selectionMotion.reset() }
         }
+        .id(resetRevision)
+        .onChange(of: resetRevision) { _, _ in showsSearch = false; path = [] }
     }
 
     private var loadKey: FeedLoadKey { FeedLoadKey(viewer: model?.viewer, tab: selection, onlySubscribed: onlySubscribedManaged) }
@@ -96,7 +109,7 @@ struct FeedView: View {
     }
 
     private func select(_ tab: FeedTab, fromKeyboard: Bool = false) {
-        guard selection != tab else { return }
+        guard selection != tab else { tabScrollRevision += 1; return }
         selectionMotion.register(tab, fromKeyboard: fromKeyboard)
         motion.perform(animated: !fromKeyboard) { selection = tab }
     }
@@ -185,21 +198,24 @@ struct FeedTimelineView<Header: View>: View {
     @ViewBuilder var header: Header
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                header
-                if model.hasNewArticles {
-                    Button("Новые записи") { Task { await model.reload() } }
-                        .font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity).padding(.vertical, 10)
-                }
-                if let error = actions.errorMessage {
-                    Text(error).font(.ax(.subheadline)).foregroundStyle(.red).padding(.horizontal)
-                }
-                PaginatedContent(paginator: model.paginator, emptyTitle: "Похоже, нет ни одной записи") { article in
-                    FeedArticleRow(source: article, actions: actions)
-                }
-                if let error = model.updateError {
-                    StatusMessageView(title: "Не удалось проверить новые записи", message: error, retry: { await model.checkForUpdates() })
+        SectionScrollContainer {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    SectionStartAnchor()
+                    header
+                    if model.hasNewArticles {
+                        Button("Новые записи") { Task { await model.reload() } }
+                            .font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    }
+                    if let error = actions.errorMessage {
+                        Text(error).font(.ax(.subheadline)).foregroundStyle(.red).padding(.horizontal)
+                    }
+                    PaginatedContent(paginator: model.paginator, emptyTitle: "Похоже, нет ни одной записи") { article in
+                        FeedArticleRow(source: article, actions: actions)
+                    }
+                    if let error = model.updateError {
+                        StatusMessageView(title: "Не удалось проверить новые записи", message: error, retry: { await model.checkForUpdates() })
+                    }
                 }
             }
         }

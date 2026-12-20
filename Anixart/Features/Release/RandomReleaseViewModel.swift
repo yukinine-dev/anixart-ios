@@ -21,7 +21,7 @@ final class RandomReleaseViewModel {
     func invalidate() { resource.reset() }
 
     func load() async {
-        guard hasCurrentViewer, !Task.isCancelled else { return }
+        guard hasCurrentViewer, !isLoading, !Task.isCancelled else { return }
         await resource.load {
             let response = try await session.sendViewerRequest(ReleaseEndpoints.random(extended: true), for: viewer)
             guard let release = response.release, release.id > 0 else {

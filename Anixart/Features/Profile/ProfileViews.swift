@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import AnixartKit
 
-/// The Profile tab: the signed-in user's own profile, or a sign-in prompt.
+/// Standalone profile launch route, used by diagnostics. Main sections open the profile from their header.
 @MainActor
 struct ProfileTabView: View {
     @Environment(AppEnvironment.self) private var env
@@ -27,10 +27,12 @@ struct ProfileTabView: View {
 /// Six interchangeable sections, followed by the same watch activity on every tab.
 @MainActor
 struct ProfileView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var env
 
     let profileID: Int
     var isOwnProfile = false
+    let showsBackButton: Bool
     let viewer: ProfileViewerKey?
 
     @State private var model = ProfileViewModel()
@@ -60,9 +62,10 @@ struct ProfileView: View {
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
-    init(profileID: Int, isOwnProfile: Bool = false, viewer: ProfileViewerKey? = nil) {
+    init(profileID: Int, isOwnProfile: Bool = false, viewer: ProfileViewerKey? = nil, showsBackButton: Bool = false) {
         self.profileID = profileID
         self.isOwnProfile = isOwnProfile
+        self.showsBackButton = showsBackButton
         self.viewer = viewer
     }
 
@@ -218,6 +221,12 @@ struct ProfileView: View {
     private var searchHeader: some View {
         GlassGroup(spacing: 12) {
             HStack(spacing: 12) {
+                if showsBackButton {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Назад")
+                }
                 Button {
                     searchViewer = model.viewerKey
                     isShowingSearch = true

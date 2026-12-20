@@ -10,21 +10,26 @@ struct FavoriteCollectionsList: View {
     @State private var paginator: Paginator<ReleaseCollection>?
 
     var body: some View {
-        List {
-            if viewer == env.session.viewerKey, let paginator {
-                PaginatedContent(
-                    paginator: paginator,
-                    emptyTitle: "Нет сохранённых коллекций",
-                    emptyMessage: "Добавляйте коллекции в закладки с их страницы"
-                ) { collection in
-                    NavigationLink {
-                        CollectionDetailView(collection: collection, viewer: viewer)
-                    } label: {
-                        CollectionRow(collection: collection)
+        SectionScrollContainer {
+            List {
+                SectionStartAnchor()
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                if viewer == env.session.viewerKey, let paginator {
+                    PaginatedContent(
+                        paginator: paginator,
+                        emptyTitle: "Нет сохранённых коллекций",
+                        emptyMessage: "Добавляйте коллекции в закладки с их страницы"
+                    ) { collection in
+                        NavigationLink {
+                            CollectionDetailView(collection: collection, viewer: viewer)
+                        } label: {
+                            CollectionRow(collection: collection)
+                        }
                     }
                 }
             }
         }
+        .environment(\.defaultMinListRowHeight, 1)
         .listStyle(.plain)
         .refreshable { await paginator?.reload() }
         .task(id: env.session.viewerKey) {

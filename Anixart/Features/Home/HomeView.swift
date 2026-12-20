@@ -1,10 +1,13 @@
 import SwiftUI
 import AnixartKit
 
-/// Главная: a search field and the notification / settings buttons, a scrollable strip
-/// of tabs, and the selected tab's release list underneath.
+/// Главная with the shared profile header, preset tabs and release lists.
 @MainActor
 struct HomeView: View {
+    @State private var tabScrollRevision = 0
+    @Environment(\.sectionScrollRevision) private var rootScrollRevision
+    @Environment(\.rootSearchRevision) private var searchRevision
+    @Environment(\.rootResetRevision) private var resetRevision
     @Environment(AppEnvironment.self) private var env
 
     @State private var preferences = HomePreferences()
@@ -36,12 +39,14 @@ struct HomeView: View {
                 }
                 // Only the tab indicator/strip moves. New lists and their loading
                 // state must not inherit the selection's animation transaction.
+                .environment(\.sectionScrollRevision, rootScrollRevision + tabScrollRevision)
                 .transaction {
                     if selectionMotion.shouldAnimate(selection ?? preferences.defaultTab) {
                         $0.animation = nil; $0.disablesAnimations = true
                     }
                 }
             }
+            .onChange(of: searchRevision) { old, new in if new > old { isShowingSearch = true } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) {
                 HomeSearchView()
@@ -57,12 +62,14 @@ struct HomeView: View {
                 await env.session.refreshNotificationCount()
             }
         }
+        .id(resetRevision)
+        .onChange(of: resetRevision) { _, _ in isShowingSearch = false }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        BrowsingHeader(onSearch: { isShowingSearch = true }, onSettings: { isShowingSettings = true })
+        BrowsingHeader(onSettings: { isShowingSettings = true })
     }
 
     // MARK: - Tabs
@@ -151,7 +158,7 @@ struct HomeView: View {
     }
 
     private func select(_ tab: HomeTab, fromKeyboard: Bool = false) {
-        guard (selection ?? preferences.defaultTab) != tab else { return }
+        guard (selection ?? preferences.defaultTab) != tab else { tabScrollRevision += 1; return }
         selectionMotion.register(tab, fromKeyboard: fromKeyboard)
         motion.perform(animated: !fromKeyboard) { selection = tab }
     }

@@ -465,6 +465,32 @@ final class BrowsingStateTests: XCTestCase {
     }
 
     @MainActor
+    func testNextRandomReleaseIgnoresDuplicateTapAndKeepsCurrentReleaseOnFailure() async throws {
+        let rig = ProfileTestRig()
+        await rig.session.restore()
+        let model = RandomReleaseViewModel(session: rig.session)
+        rig.api.enqueue("/release/random", json: #"{"code":0,"release":{"id":71}}"#)
+        await model.load()
+        let next = rig.api.hold("/release/random")
+        defer { next.respond("{}", status: 500) }
+        let loading = Task { await model.load() }
+        defer { loading.cancel() }
+        await fulfillment(of: [next.arrived], timeout: 5)
+        await model.load()
+        XCTAssertEqual(rig.api.requests(to: "/release/random").count, 2)
+        XCTAssertEqual(model.release?.id, 71)
+        next.respond("{}", status: 500)
+        await loading.value
+        XCTAssertEqual(model.release?.id, 71)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertFalse(model.isLoading)
+        rig.api.enqueue("/release/random", json: #"{"code":0,"release":{"id":72}}"#)
+        await model.load()
+        XCTAssertEqual(model.release?.id, 72)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    @MainActor
     func testRandomReleaseSupersededViewerDoesNotAdoptLateRelease() async throws {
         let rig = ProfileTestRig()
         await rig.session.restore()

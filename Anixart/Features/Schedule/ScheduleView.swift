@@ -57,7 +57,7 @@ struct ScheduleView: View {
         }
         .navigationTitle("Расписание")
         .task {
-            selectedDay = todayIndex()
+            selectedDay = 0
             await load()
         }
     }
@@ -68,17 +68,11 @@ struct ScheduleView: View {
         errorMessage = nil
         do {
             let response = try await env.client.send(CatalogEndpoints.schedule())
-            days = response.byWeekday
+            days = response.startingToday()
         } catch {
             errorMessage = Paginator<Release>.message(for: error)
         }
         isLoading = false
-    }
-
-    /// `byWeekday` is Monday-first; `Calendar.component(.weekday:)` is Sunday-first.
-    private func todayIndex() -> Int {
-        let weekday = Calendar(identifier: .gregorian).component(.weekday, from: .now)
-        return (weekday + 5) % 7
     }
 
     private func shortTitle(_ title: String) -> String {
