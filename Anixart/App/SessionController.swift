@@ -430,14 +430,14 @@ final class SessionController {
     }
 }
 
-struct ProfileAccountKey: Equatable, Sendable {
+struct ProfileAccountKey: Hashable, Sendable {
     let profileID: Int
     let revision: Int
 
     var viewerKey: ProfileViewerKey { ProfileViewerKey(account: self, revision: revision) }
 }
 
-struct ProfileViewerKey: Equatable, Sendable {
+struct ProfileViewerKey: Hashable, Sendable {
     let account: ProfileAccountKey?
     let revision: Int
 }
