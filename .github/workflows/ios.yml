@@ -60,12 +60,11 @@ jobs:
   # through the real decoders -- a mismatch fails here with its coding path
   # instead of as an error banner on a screen.
   probe:
-    if: ${{ !inputs.build_only }}
     name: Live response shapes
     runs-on: macos-15
     # Slow or network-dependent checks: only on the main branch and on demand, so a
     # feature branch gets the fast build-and-test feedback.
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/claude/ios-port-d6ttd5'
+    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/claude/ios-port-d6ttd5') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -259,13 +258,12 @@ jobs:
           if-no-files-found: warn
 
   app:
-    if: ${{ !inputs.build_only }}
     name: iOS app build and player tests
     runs-on: macos-15
     # agent/* branches get only the kit tests and the IPA (which also compiles the
     # app), so a sideloadable build is ready in ~7 min instead of ~9. Player tests
     # still run on the development branch, pull requests and manual runs.
-    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/agent/')
+    if: ${{ !inputs.build_only && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/agent/')) }}
     steps:
       - uses: actions/checkout@v4
         with:
