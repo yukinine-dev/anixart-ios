@@ -1,5 +1,9 @@
 # Anixart for iOS
 
+Текущая интеграция сохраняет последнюю опубликованную версию с иконками и настройками из `agent/release-readiness-20261106`. Добавлено зимнее оформление. Оставшаяся работа записана в [TODO.md](TODO.md).
+
+Для просмотра доступен ручной режим GitHub Actions `build_only`. Он собирает IPA без тестов и сетевых проверок. Такой релиз является предварительным.
+
 A native iOS client for Anixart, ported from the Android app (`com.swiftsoft.anixartd` 10.5).
 SwiftUI, iOS 17+, async/await. The core has no third-party dependencies;
 the app uses native [Lottie](https://github.com/airbnb/lottie-ios) (Apache-2.0)

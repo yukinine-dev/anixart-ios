@@ -8,7 +8,7 @@ public enum ProfileSection: Int, Codable, CaseIterable, Sendable, Identifiable {
     public var title: String {
         switch self {
         case .statistics: return "Статистика"
-        case .votes: return "Оценки релизов"
+        case .votes: return "Оценки"
         case .collections: return "Коллекции"
         case .comments: return "Комментарии"
         case .videos: return "Видео"

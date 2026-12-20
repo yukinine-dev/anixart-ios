@@ -139,7 +139,9 @@ private struct ProfileThemeIcons: View {
                     layer.translateBy(x: position.x, y: position.y)
                     layer.rotate(by: .degrees(particle.rotation + elapsed * particle.rotationSpeed))
                     layer.opacity = particle.opacity
-                    ProfileThemeArtwork.draw(resolved, in: CGRect(x: 0, y: 0, width: particle.size, height: particle.size),
+                    // Android draws the icon around its point and turns it about its centre.
+                    ProfileThemeArtwork.draw(resolved, in: CGRect(x: -particle.size / 2, y: -particle.size / 2,
+                                                                  width: particle.size, height: particle.size),
                                              context: layer, tint: tint)
                 }
             }

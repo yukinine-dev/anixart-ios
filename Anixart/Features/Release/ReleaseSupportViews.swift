@@ -82,7 +82,7 @@ struct ReleaseCollectionsView: View {
         .navigationTitle("В коллекциях")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -119,30 +119,36 @@ struct AddToCollectionSheet: View {
                     ProfileViewerNotice(viewer: viewer)
                 } else if let model {
                     if !model.isSignedIn {
-                        SignInPromptView(message: "Войдите, чтобы собирать коллекции.")
+                        SignInPromptView()
                     } else {
                         List {
                             if let paginator = model.paginator {
                                 PaginatedContent(paginator: paginator, emptyTitle: "Коллекций пока нет",
                                                  emptyMessage: "Создайте коллекцию в приложении Anixart, и она появится здесь") { collection in
                                     Button {
-                                        Task { if await model.add(to: collection) { dismiss() } }
+                                        Task { await model.toggle(collection) }
                                     } label: {
                                         HStack {
                                             Text(collection.displayTitle)
                                             Spacer()
-                                            if model.addingCollectionID == collection.id { ProgressView() }
+                                            if model.addingCollectionID == collection.id {
+                                                ProgressView()
+                                            } else {
+                                                Image(systemName: model.memberIDs.contains(collection.id) ? "checkmark.circle.fill" : "circle")
+                                                    .foregroundStyle(model.memberIDs.contains(collection.id) ? Theme.accent : .secondary)
+                                            }
                                         }
                                     }
+                                    .accessibilityAddTraits(model.memberIDs.contains(collection.id) ? [.isSelected] : [])
                                     .disabled(model.isAdding)
                                 }
                             }
                         }
                         .listStyle(.plain)
-                        .refreshable { if !model.isAdding { await model.paginator?.reload() } }
+                        .pullToRefresh { if !model.isAdding { await model.paginator?.reload() } }
                     }
                 } else {
-                    ProgressView()
+                    LoadingSpinner()
                 }
             }
             .navigationTitle("Моя коллекция")
@@ -156,6 +162,7 @@ struct AddToCollectionSheet: View {
                 if viewer == nil { viewer = env.session.viewerKey }
                 guard let viewer, viewer == env.session.viewerKey else { return }
                 if model == nil { model = AddToCollectionViewModel(releaseID: releaseID, viewer: viewer, session: env.session) }
+                await model?.loadMembership()
                 await model?.paginator?.loadFirstPageIfNeeded()
             }
             .onChange(of: env.session.viewerKey) { _, current in
@@ -203,16 +210,17 @@ struct ReleaseVideosView: View {
                     ReleaseVideoOverviewContent(model: overview, onPlay: play, onInfo: showInfo)
                 } else if let model {
                     PaginatedContent(paginator: model.paginator, emptyTitle: "Видео пока нет") { video in
-                        ReleaseVideoListEntry(video: video, onPlay: { play(video) }, onInfo: { showInfo(video) })
+                        ReleaseVideoListEntry(video: video, releaseTitle: release.displayTitle,
+                                              onPlay: { play(video) }, onInfo: { showInfo(video) })
                     }
-                } else { ProgressView().frame(maxWidth: .infinity).padding() }
+                } else { LoadingSpinner().frame(maxWidth: .infinity).padding() }
             }
         }
         .listStyle(.plain)
         .navigationTitle(categoryTitle ?? "Видео")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable {
+        .pullToRefresh {
             if let overview { await overview.reload() }
             else { await model?.paginator.reload() }
         }
@@ -221,7 +229,7 @@ struct ReleaseVideosView: View {
                 WebPlayerSheet(url: url, title: video.title ?? "Видео")
             }
         }
-        .sheet(item: $informationVideo) { video in
+        .popupSheet(item: $informationVideo) { video in
             NavigationStack {
                 ProfileVideoDetailView(video: video, viewer: viewer)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { informationVideo = nil } } }
@@ -267,12 +275,17 @@ struct StreamingPlatformsView: View {
     @Environment(\.openURL) private var openURL
 
     let release: Release
+    /// Shown on the way to watching: adds the step on to the other sources.
+    let offersOtherSources: Bool
 
     @State private var viewer: ProfileViewerKey?
     @State private var resource = ProfileResource<PageableResponse<ReleaseStreamingPlatform>>()
+    @State private var asksToRemember = false
+    @State private var showsOtherSources = false
 
-    init(release: Release, viewer: ProfileViewerKey? = nil) {
+    init(release: Release, viewer: ProfileViewerKey? = nil, offersOtherSources: Bool = false) {
         self.release = release
+        self.offersOtherSources = offersOtherSources
         _viewer = State(initialValue: viewer)
     }
 
@@ -303,7 +316,7 @@ struct StreamingPlatformsView: View {
                                         Text(platform.name ?? "Сервис")
                                             .font(.ax(.title3, .medium))
                                             .foregroundStyle(.primary)
-                                        Text("Официальный сервис")
+                                        Text("Официальный источник")
                                             .font(.ax(.subheadline))
                                             .foregroundStyle(.secondary)
                                     }
@@ -331,7 +344,34 @@ struct StreamingPlatformsView: View {
         .navigationTitle("Онлайн просмотр")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
+        .safeAreaInset(edge: .bottom) {
+            if offersOtherSources, viewer == env.session.viewerKey {
+                Button { asksToRemember = true } label: {
+                    Text("Искать другие варианты")
+                        .font(.ax(.headline))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        // Drawn like «Смотреть»: system white text vanishes on pale accents.
+                        .background(Color.primary.opacity(0.92), in: Capsule())
+                        .foregroundStyle(Color(.systemBackground))
+                }
+                .buttonStyle(.plain)
+                .padding()
+            }
+        }
+        .alert("Запомнить?", isPresented: $asksToRemember) {
+            Button("Да") {
+                UserDefaults.standard.set(true, forKey: PlaybackPreferenceKey.prefersUnofficialSources)
+                showsOtherSources = true
+            }
+            Button("Нет", role: .cancel) { showsOtherSources = true }
+        } message: {
+            Text("Желаете запомнить выбор? По умолчанию вы всегда будете переходить к вариантам из непроверенных источников. Изменить выбор можно в настройках.")
+        }
+        .navigationDestination(isPresented: $showsOtherSources) {
+            EpisodePickerView(release: release, viewer: viewer)
+        }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             await load()
@@ -356,8 +396,23 @@ struct WebPlayerSheet: View {
     let title: String
 
     var body: some View {
-        EmbedPlayerView(url: url, title: title)
-            .ignoresSafeArea()
+        TrailerPlayerView(url: url)
+            .accessibilityLabel(title)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 14) {
+                    Text(title).font(.ax(.headline)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
+                    if let watch = TrailerPage.watchURL(url) {
+                        Link(destination: watch) {
+                            Label("Открыть в YouTube", systemImage: "arrow.up.forward.app")
+                                .font(.ax(.subheadline, .semibold)).foregroundStyle(.black)
+                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .background(Color(white: 0.88), in: Capsule())
+                        }
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 28)
+            }
             .background(.black)
             .overlay(alignment: .topLeading) {
                 Button {
@@ -382,10 +437,15 @@ struct GenreReleasesView: View {
     let genres: [String]
     @State private var viewer: ProfileViewerKey?
     @State private var paginator: Paginator<Release>?
+    /// Android shows the genre typed into the search field while the results are the genre
+    /// filter's, so the field starts as the genre name; a different query is a text search.
+    @State private var query: String
+    @State private var showsTextSearch = false
 
     init(genres: [String], viewer: ProfileViewerKey? = nil) {
         self.genres = genres
         _viewer = State(initialValue: viewer)
+        _query = State(initialValue: genres.joined(separator: ", "))
     }
 
     var body: some View {
@@ -402,10 +462,21 @@ struct GenreReleasesView: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle(genres.joined(separator: ", ").capitalizedFirst)
+        .navigationTitle("Поиск")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await paginator?.reload() }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск аниме")
+        .onSubmit(of: .search) {
+            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty, text.lowercased() != genres.joined(separator: ", ").lowercased() { showsTextSearch = true }
+        }
+        .navigationDestination(isPresented: $showsTextSearch) {
+            if let viewer {
+                SourceMaterialSearchView(query: query.trimmingCharacters(in: .whitespacesAndNewlines),
+                                         scope: .all, title: query, viewer: viewer)
+            }
+        }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

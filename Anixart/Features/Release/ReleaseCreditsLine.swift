@@ -23,7 +23,9 @@ struct ReleaseCredit: Hashable {
     static func text(for entries: [ReleaseCredit]) -> AttributedString {
         var result = AttributedString()
         for (index, entry) in entries.enumerated() {
-            result += AttributedString((index == 0 ? "" : ", ") + entry.title + " ")
+            // The line opens a sentence, so only its first credit is capitalised.
+            let title = index == 0 ? entry.title.prefix(1).uppercased() + entry.title.dropFirst() : entry.title
+            result += AttributedString((index == 0 ? "" : ", ") + title + " ")
             var value = AttributedString(entry.value)
             value.underlineStyle = .single
             value.link = entry.url
@@ -44,9 +46,12 @@ struct ReleaseCreditsLine: View {
     var body: some View {
         let entries = ReleaseCredit.entries(for: release)
         if !entries.isEmpty {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "person.3").font(.ax(.title3)).foregroundStyle(.secondary)
-                    .frame(width: 26, alignment: .leading).accessibilityHidden(true)
+            // Same icon column and text size as the other fact lines, so the text
+            // starts on exactly the same x.
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "person.3").resizable().scaledToFit()
+                    .frame(width: 21, height: 19).foregroundStyle(.secondary)
+                    .frame(width: 26, alignment: .center).accessibilityHidden(true)
                 Text(ReleaseCredit.text(for: entries))
                     .font(.ax(.subheadline))
                     .tint(.primary)

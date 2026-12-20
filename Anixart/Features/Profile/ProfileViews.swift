@@ -2,42 +2,54 @@ import SwiftUI
 import UIKit
 import AnixartKit
 
-/// Standalone profile launch route, used by diagnostics. Main sections open the profile from their header.
+/// The Profile tab: the signed-in user's own profile, or a sign-in prompt.
 @MainActor
 struct ProfileTabView: View {
     @Environment(AppEnvironment.self) private var env
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let profileID = env.session.currentProfileID {
-                    ProfileView(profileID: profileID, isOwnProfile: true)
-                } else if env.session.state == .loading {
-                    ProgressView()
-                } else {
-                    SignInPromptView(message: "Войдите, чтобы вести списки, оценивать и комментировать.")
-                        .navigationTitle("Профиль")
-                }
+        NavigationStack { OwnProfileContent() }
+            .id(env.session.currentProfileID)
+    }
+}
+
+/// The same page without a stack of its own, for pushing from the top panel, so the
+/// back button leads to where the viewer came from.
+@MainActor
+struct OwnProfileContent: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        Group {
+            if let profileID = env.session.currentProfileID {
+                ProfileView(profileID: profileID, isOwnProfile: true)
+            } else if env.session.state == .loading {
+                LoadingSpinner()
+            } else {
+                SignInPromptView()
+                    .navigationTitle("Профиль")
             }
         }
-        .id(env.session.currentProfileID)
     }
 }
 
 /// Six interchangeable sections, followed by the same watch activity on every tab.
 @MainActor
 struct ProfileView: View {
-    @Environment(\.dismiss) private var dismiss
+    @State private var writeRequest = 0
+    /// True while the top of the page is on screen, before any scrolling.
+    @State private var pageTopShown = true
+    /// False once the banner has mostly scrolled away.
+    @State private var bannerShown = true
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.appThemePalette) private var palette
 
     let profileID: Int
     var isOwnProfile = false
-    let showsBackButton: Bool
     let viewer: ProfileViewerKey?
 
     @State private var model = ProfileViewModel()
     @State private var installedBadge = ProfileInstalledBadgeModel()
-    @State private var isShowingSettings = false
     @State private var isShowingSearch = false
     @State private var searchViewer: ProfileViewerKey?
     @State private var isShowingLoginHistory = false
@@ -55,6 +67,10 @@ struct ProfileView: View {
     @State private var identityInfo: ProfileInfoPresentation?
     @State private var showsRegistration = false
     @State private var isOrderingBadges = false
+    @State private var refreshID = 0
+    @State private var blogMutedOverride: Bool?
+    @State private var isTogglingBlogMute = false
+    @State private var showsShowcaseSettings = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     @Namespace private var sectionHighlight
@@ -62,10 +78,9 @@ struct ProfileView: View {
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
-    init(profileID: Int, isOwnProfile: Bool = false, viewer: ProfileViewerKey? = nil, showsBackButton: Bool = false) {
+    init(profileID: Int, isOwnProfile: Bool = false, viewer: ProfileViewerKey? = nil) {
         self.profileID = profileID
         self.isOwnProfile = isOwnProfile
-        self.showsBackButton = showsBackButton
         self.viewer = viewer
     }
 
@@ -96,15 +111,8 @@ struct ProfileView: View {
                         StatusMessageView(title: "Не удалось обновить профиль", message: errorMessage,
                                           retry: { await load(force: true) })
                     }
-                    sectionDivider
-                    if profile.isCountsHidden != true {
-                        friendsRow(profile)
-                        sectionDivider
-                    }
-                    if profile.hasHiddenProfileSections {
-                        Label("Пользователь ограничил доступ к некоторым разделам профиля", systemImage: "lock")
-                            .font(.ax(.subheadline)).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center).padding()
+                    if !ownsProfile, profile.hasHiddenProfileSections || profile.isSocialHidden == true {
+                        privacyNotice
                     }
                     ProfileThemedSection(profile: profile) {
                         VStack(spacing: 0) {
@@ -123,17 +131,20 @@ struct ProfileView: View {
                                 }
                             }
                         }
+                        .padding(.top, 12)
                         .padding(.bottom, 16)
                     }
-                    if profile.isStatsHidden != true {
-                        ProfileActivitySection(profile: profile, viewer: model.viewerKey)
-                    }
+                    // The tabs sit on their own rounded sheet, grey enough that the black
+                    // pill of the open tab stands out.
+                    .background(Color.primary.opacity(0.11))
+                    .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
                     ProfileBlogSection(profile: profile, channel: model.blog, viewer: model.viewerKey,
-                                       errorMessage: model.blogErrorMessage, retry: { await load(force: true) })
+                                       errorMessage: model.blogErrorMessage, retry: { await load(force: true) },
+                                       refreshID: refreshID, writeRequest: writeRequest)
                 }
                 .padding(.bottom, Theme.Spacing.section)
             } else if isLoading || model.viewerKey != env.session.viewerKey && errorMessage == nil {
-                ProgressView().padding(.vertical, 80)
+                LoadingSpinner().padding(.vertical, 80)
             } else if let errorMessage {
                 StatusMessageView(
                     title: "Не удалось загрузить профиль",
@@ -143,13 +154,51 @@ struct ProfileView: View {
                 )
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if ownsProfile { searchHeader }
+        // As on Android, every profile has only «назад» and a search button on top.
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    searchViewer = model.viewerKey
+                    isShowingSearch = true
+                } label: { Image(systemName: "magnifyingglass") }
+                .accessibilityLabel("Поиск пользователей")
+                .disabled(!hasCurrentViewer)
+            }
         }
-        .toolbar(ownsProfile ? .hidden : .visible, for: .navigationBar)
-        .navigationTitle(ownsProfile ? "" : (hasCurrentViewer ? profile?.displayLogin ?? "Профиль" : "Профиль"))
+        // «Написать» floats above the bottom bar once the page has been scrolled, as the
+        // Android button does.
+        .overlay(alignment: .bottomTrailing) {
+            if ownsProfile, !pageTopShown, profile != nil {
+                Button { writeRequest += 1 } label: { WriteButtonFace() }
+                .buttonStyle(.plain)
+                .padding(.trailing, 16)
+                .padding(.bottom, 10)
+                .transition(.scale.combined(with: .opacity))
+                .accessibilityLabel("Написать запись")
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: pageTopShown)
+        // Past the banner the top turns solid, as on Android, down to the row of the back
+        // and search buttons, so the page runs neither through the clock nor under the buttons.
+        .overlay {
+            VStack(spacing: 0) {
+                palette.background.color.frame(height: Self.statusBarHeight + 56)
+                Spacer(minLength: 0)
+            }
+            .ignoresSafeArea()
+            .opacity(!bannerShown && profile != nil ? 1 : 0)
+            .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: bannerShown)
+        // The header colours run under the bar, which stays clear and untitled as on Android.
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load(force: true) }
+        .pullToRefresh {
+            await load(force: true)
+            refreshID += 1
+        }
         .task(id: ProfileReloadKey(profileID: profileID, profileRevision: env.session.profileRevision,
                                   sessionRevision: env.session.sessionRevision,
                                   viewerAccount: env.session.accountKey)) { await load(force: true) }
@@ -167,14 +216,14 @@ struct ProfileView: View {
             identityInfo = nil
             isOrderingBadges = false
             sectionMotion.reset()
+            blogMutedOverride = nil
         }
         .navigationDestination(isPresented: $isShowingSearch) { UserSearchView(viewer: searchViewer) }
         .navigationDestination(isPresented: $isShowingLoginHistory) {
             ProfileLoginHistoryView(profileID: profileID, viewer: loginHistoryViewer)
         }
-        .sheet(isPresented: $isShowingSettings) { SettingsView() }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
-        .sheet(item: $installedBadge.detail) { presentation in
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $installedBadge.detail) { presentation in
             installedBadge.sheet(for: presentation)
                 .task {
                     await installedBadge.badges.load(profileID: presentation.profileID, session: env.session,
@@ -182,14 +231,14 @@ struct ProfileView: View {
                 }
         }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
-        .sheet(isPresented: $showsReputation) { ProfileReputationHelpView(score: profile?.ratingScore ?? 0) }
-        .sheet(isPresented: $showsStatusEditor) {
+        .popupSheet(isPresented: $showsReputation) { ProfileReputationHelpView(score: profile?.ratingScore ?? 0) }
+        .popupSheet(isPresented: $showsStatusEditor) {
             NavigationStack {
                 ProfileStatusEditorView(initialStatus: profile?.status ?? "", account: model.viewerAccount)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { showsStatusEditor = false } } }
             }
         }
-        .sheet(isPresented: $showsAvatarEditor) {
+        .popupSheet(isPresented: $showsAvatarEditor) {
             NavigationStack {
                 ProfilePhotoEditorView(kind: .avatar, profileID: profileID, account: model.viewerAccount,
                                        initialAction: avatarEditorAction)
@@ -218,96 +267,48 @@ struct ProfileView: View {
 
     // MARK: - Header
 
-    private var searchHeader: some View {
-        GlassGroup(spacing: 12) {
-            HStack(spacing: 12) {
-                if showsBackButton {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Назад")
-                }
-                Button {
-                    searchViewer = model.viewerKey
-                    isShowingSearch = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                        Text("Поиск пользователей")
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .glassPill()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Поиск пользователей")
-                .disabled(!hasCurrentViewer)
-
-                Button {
-                    isShowingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.ax(.title3))
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Настройки приложения")
-
-                NavigationLink {
-                    NotificationsView()
-                } label: {
-                    Image(systemName: "bell")
-                        .font(.ax(.title3))
-                        .foregroundStyle(.secondary)
-                        .overlay(alignment: .topTrailing) {
-                            if env.session.unreadNotifications > 0 {
-                                Circle()
-                                    .fill(Theme.accent)
-                                    .frame(width: 8, height: 8)
-                                    .offset(x: 3, y: -2)
-                            }
-                        }
-                }
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
     // MARK: - Identity
 
+    private static var statusBarHeight: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
+    }
+
+    /// Beta 3: a coloured header (the cover, or else the avatar's own colours) with a
+    /// rounded page-coloured sheet over its lower edge and the avatar straddling it.
     private func identity(_ profile: Profile) -> some View {
-        VStack(spacing: 8) {
-            if let coverURL {
-                CachedAsyncImage(url: coverURL, maxPixelSize: 1200) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Rectangle().fill(.quaternary)
+        VStack(spacing: 0) {
+            ProfileHeaderBackdrop(coverURL: coverURL, avatarURL: profile.avatarURL, extendsUnderBar: true)
+                .background(alignment: .top) {
+                    ScreenVisibilityProbe { pageTopShown = $0 }.frame(height: 1).offset(y: 130)
                 }
-                .frame(height: 150)
-                .clipped()
-                .padding(.bottom, -44)
-            }
+                .background(alignment: .top) {
+                    ScreenVisibilityProbe { bannerShown = $0 }.frame(height: 1).offset(y: 200)
+                }
+            VStack(spacing: 8) {
             ProfileAvatarControl(profile: profile, isOwnProfile: ownsProfile) { command in
                 performAvatarCommand(command, profile: profile)
             }
                 .disabled(!hasCurrentViewer)
-                .padding(.top, coverURL == nil ? 28 : 0)
-                .padding(.bottom, 8)
+                .padding(6)
+                .background(palette.background.color, in: Circle())
+                .padding(.top, -62)
+                .padding(.bottom, 4)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if ownsProfile {
                     NavigationLink { ProfileLoginEditorView(profileID: profileID, account: model.viewerAccount) } label: {
                         Text(profile.displayLogin).font(.ax(.title2, .bold)).foregroundStyle(.primary)
                     }
                     .buttonStyle(.plain)
                 } else { Text(profile.displayLogin).font(.ax(.title2, .bold)) }
+                if profile.isVerified ?? false {
+                    VerifiedMark(size: 22, explains: true)
+                }
                 if let badge = profile.selectedBadge {
                     Button {
                         installedBadge.open(profile: profile, viewer: model.viewerKey, currentViewer: env.session.viewerKey)
-                    } label: { ProfileBadgeImage(badge: badge, size: 24) }
+                    } label: { ProfileBadgeImage(badge: badge, size: 22) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Открыть установленный значок")
                     .disabled(!hasCurrentViewer)
@@ -317,22 +318,6 @@ struct ProfileView: View {
                         .font(.ax(.subheadline))
                         .foregroundStyle(Theme.sponsorGold)
                 }
-                if profile.isVerified ?? false {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-
-            if let status = profile.status, !status.isEmpty {
-                Button { if ownsProfile { showsStatusEditor = true } } label: { Text(status) }
-                    .buttonStyle(.plain)
-                    .disabled(!ownsProfile)
-                    .lineLimit(3)
-                    .font(.ax(.subheadline))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -340,28 +325,86 @@ struct ProfileView: View {
                     ProfileReputationBadge(login: profile.displayLogin, score: score, isOwn: ownsProfile,
                                            viewer: model.viewerKey, infoPresentation: $identityInfo,
                                            onOwnInfo: { identityInfo = nil; showsReputation = true })
+                    Text("•").foregroundStyle(.secondary)
                 }
-                if ownsProfile, let joined = registered(profile) {
-                    if profile.ratingScore != nil { Text("•").foregroundStyle(.secondary) }
-                    Text("на проекте с \(joined)")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(.secondary)
-                } else if !ownsProfile {
-                    if profile.ratingScore != nil { Text("•").foregroundStyle(.secondary) }
+                if ownsProfile || profile.isOnline == true {
+                    // Online is said by the green dot on the avatar alone.
+                    Text("на проекте \(onProject(profile))")
+                        .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                } else {
                     Button { showsRegistration.toggle() } label: {
                         HStack(spacing: 4) {
-                            Text(showsRegistration ? "на проекте с \(registered(profile) ?? "—")"
-                                 : (profile.isOnline == true ? "В сети" : "Последняя активность: \(Format.relativeDate(profile.lastActivityDate) ?? "—")"))
+                            Text(showsRegistration ? "на проекте с \(registered(profile) ?? "—")" : onlineText(profile))
                                 .fixedSize(horizontal: false, vertical: true)
                             Image(systemName: "chevron.right").font(.ax(.caption2))
-                        }.font(.ax(.caption)).foregroundStyle(.secondary)
+                        }.font(.ax(.subheadline)).foregroundStyle(.secondary)
                     }.buttonStyle(.plain)
                 }
             }
             .padding(.top, 2)
             .padding(.horizontal, 20)
+
+            // The status line, the roles and the friends, in the Android order.
+            if let status = profile.status, !status.isEmpty {
+                Button { if ownsProfile { showsStatusEditor = true } } label: { Text(status) }
+                    .buttonStyle(.plain)
+                    .disabled(!ownsProfile)
+                    .lineLimit(3)
+                    .font(.ax(.body))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 4)
+            }
+
+            // Roles the server gives some accounts (SMM, studios and the like).
+            if let roles = profile.roles?.filter({ !($0.name ?? "").isEmpty }), !roles.isEmpty {
+                let chips = HStack(spacing: 8) {
+                    ForEach(roles) { role in
+                        NavigationLink {
+                            RoleUsersView(roleID: role.id, roleName: role.name ?? "", viewer: model.viewerKey)
+                        } label: { ProfileRoleChip(name: role.name ?? "", hex: role.color) }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                ViewThatFits(in: .horizontal) {
+                    chips
+                    ScrollView(.horizontal, showsIndicators: false) { chips }
+                }
+                .padding(.top, 4)
+            }
+
+            // Android shows no friends block for someone without friends.
+            if profile.isCountsHidden != true, ownsProfile || (profile.friendCount ?? 0) > 0 {
+                friendsRow(profile)
+            }
+            }
+            .frame(maxWidth: .infinity)
+            .background(alignment: .top) {
+                UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
+                    .fill(palette.background.color)
+            }
+            .padding(.top, -32)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var privacyNotice: some View {
+        Label("У пользователя установлены настройки приватности. Некоторая информация для вас может быть недоступна",
+              systemImage: "lock")
+            .font(.ax(.subheadline)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal)
+            .padding(.bottom, 14)
+    }
+
+    /// «в сети», or when the viewer was last there.
+    private func onlineText(_ profile: Profile) -> String {
+        guard let seen = Format.commentDate(profile.lastActivityDate) else { return "не в сети" }
+        return "был(а) в сети \(seen)"
     }
 
     private func performAvatarCommand(_ command: ProfileAvatarCommand, profile: Profile) {
@@ -389,10 +432,12 @@ struct ProfileView: View {
                     NavigationLink {
                         ProfileEditorView(profileID: profileID, account: model.viewerAccount)
                     } label: {
-                        Text("Редактировать")
-                             .font(.ax(.headline))
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
+                        Label("Редактировать профиль", systemImage: "pencil")
+                            .font(.ax(.headline))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Capsule().fill(Color.primary.opacity(0.1)))
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
@@ -402,17 +447,21 @@ struct ProfileView: View {
                         Task { await toggleFriend(profile, for: account) }
                     } label: {
                         Text(friendButtonTitle(profile))
-                             .font(.ax(.headline))
+                            .font(.ax(.headline))
+                            .foregroundStyle(palette.background.color)
                             .lineLimit(2)
-                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .frame(maxWidth: .infinity, minHeight: 52)
                             .padding(.horizontal, 8)
-                            .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
+                            .background(Capsule().fill(Color.primary.opacity(0.88)))
                     }
                     .buttonStyle(.plain)
                     .disabled(isChangingRelationship || isLoading || !hasCurrentViewer)
                 }
 
-                if !ownsProfile { ProfileContactButton(profile: profile, viewer: model.viewerKey, infoPresentation: $identityInfo) }
+                // On the viewer's own page the networks are edited in «Редактировать профиль».
+                if !ownsProfile {
+                    ProfileContactButton(profile: profile, viewer: model.viewerKey, infoPresentation: $identityInfo)
+                }
 
                 Menu {
                     Button {
@@ -429,21 +478,30 @@ struct ProfileView: View {
                         UIPasteboard.general.url = AnixartEnvironment.webBaseURL.appendingPathComponent("profile/\(profileID)")
                         notice = "Ссылка на профиль скопирована"
                     } label: {
-                        Label("Скопировать ссылку", systemImage: "link")
+                        Label("Скопировать ссылку", systemImage: "doc.on.doc")
+                    }
+                    if !ownsProfile, env.session.isSignedIn, let blog = model.blog, blog.isDeleted != true {
+                        let isMuted = blogMutedOverride ?? (blog.isMuted == true)
+                        Button { Task { await setBlogMuted(!isMuted, channelID: blog.id) } } label: {
+                            Label(isMuted ? "Показывать блог в ленте" : "Скрыть блог из ленты",
+                                  systemImage: isMuted ? "eye" : "eye.slash")
+                        }
+                        .disabled(isTogglingBlogMute || !hasCurrentViewer || model.viewerAccount == nil)
                     }
                     if !ownsProfile, env.session.isSignedIn {
-                        Button {
+                        Button(role: .destructive) {
                             if let account = model.viewerAccount {
                                 report = ProfileReportPresentation(kind: .profile, entityID: profileID,
                                                                    title: profile.displayLogin, account: account)
                             }
-                        } label: { Label("Пожаловаться", systemImage: "flag") }
+                        } label: { ReportMenuLabel() }
                         .disabled(!hasCurrentViewer || isLoading)
                         Button(role: .destructive) {
                             blockAccount = model.viewerAccount
                             pendingBlock = profile
                         } label: {
-                            Label(profile.isBlocked == true ? "Разблокировать" : "Заблокировать", systemImage: "hand.raised")
+                            DestructiveMenuLabel(title: profile.isBlocked == true ? "Разблокировать" : "Заблокировать",
+                                                 systemImage: "nosign")
                         }
                         .disabled(isChangingRelationship || isLoading || !hasCurrentViewer || model.viewerAccount == nil)
                     }
@@ -453,71 +511,44 @@ struct ProfileView: View {
                         .frame(width: 46, height: 46)
                         .background(Theme.raisedSurface, in: Circle())
                 }
+                .menuOrder(.fixed)
                 .foregroundStyle(.primary)
                 .accessibilityLabel("Меню профиля")
             }
-
-            HStack(spacing: 10) {
-                ProfileSocialLinks(profile: profile)
-                if ownsProfile {
-                    NavigationLink {
-                        ProfileSocialEditorView(profileID: profileID, account: model.viewerAccount)
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.ax(.headline))
-                            .frame(width: 58, height: 36)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Изменить социальные сети")
-                    .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
-                }
-            }
-            .padding(.top, 4)
         }
         .padding(.horizontal)
         .padding(.top, 14)
         .padding(.bottom, 14)
     }
 
-    private var sectionDivider: some View {
-        Rectangle()
-            .fill(.quaternary)
-            .frame(height: 8)
-            .opacity(0.35)
-    }
-
     // MARK: - Friends
 
-    @ViewBuilder
+    /// Compact: three avatars and the count, centred under the rating.
     private func friendsRow(_ profile: Profile) -> some View {
         let friends = profile.friendsPreview ?? []
-        NavigationLink {
+        return NavigationLink {
             FriendsView(profileID: profileID, viewer: model.viewerKey)
         } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Plural.friends(profile.friendCount ?? friends.count))
-                        .font(.ax(.headline))
-                        .foregroundStyle(.primary)
-                    Text(
-                        friends.isEmpty
-                            ? "Друзей пока нет"
-                            : friends.prefix(3).map(\.displayLogin).joined(separator: ", ")
-                    )
-                    .font(.ax(.subheadline))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-                Spacer(minLength: 12)
-                HStack(spacing: -10) {
-                    ForEach(friends.prefix(3)) { friend in
-                        Avatar(url: friend.avatarURL, size: 42, isOnline: false)
+            HStack(spacing: 10) {
+                if !friends.isEmpty {
+                    HStack(spacing: -8) {
+                        ForEach(friends.prefix(3)) { friend in
+                            Avatar(url: friend.avatarURL, size: 28, isOnline: false)
+                                .overlay(Circle().stroke(palette.background.color, lineWidth: 2))
+                        }
                     }
                 }
+                Text((profile.friendCount ?? friends.count) == 0 ? "Друзей пока нет" : Plural.friends(profile.friendCount ?? friends.count))
+                    .font(.ax(.subheadline, .medium))
+                    .foregroundStyle(.primary)
+                if ownsProfile, (profile.friendCount ?? friends.count) == 0 {
+                    Text("· Наверное, ищут дорогу к тебе")
+                        .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
-            .padding(.horizontal)
-            .padding(.vertical, 14)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -527,70 +558,100 @@ struct ProfileView: View {
 
     private var sectionChips: some View {
         HStack(spacing: 0) {
-            ScrollViewReader { reader in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(profile?.visibleSections ?? []) { candidate in
-                            Button { selectSection(candidate) } label: {
-                                SelectionLabel(title: candidate.title, isSelected: section == candidate,
-                                               style: .subheadline, systemImage: candidate.systemImage)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .frame(minHeight: 44)
-                                    .background {
-                                        SelectionChipBackground(isSelected: section == candidate,
-                                                                shape: RoundedRectangle(cornerRadius: 10),
-                                                                color: Color.primary.opacity(0.06), namespace: sectionHighlight)
-                                    }
-                                    .foregroundStyle(section == candidate ? .primary : .secondary)
-                                    .contentShape(RoundedRectangle(cornerRadius: 10))
-                                }
-                            .buttonStyle(.plain)
-                            .onKeyPress(.return) { selectSection(candidate, fromKeyboard: true); return .handled }
-                            .onKeyPress(.space) { selectSection(candidate, fromKeyboard: true); return .handled }
-                            .accessibilityAddTraits(section == candidate ? .isSelected : [])
-                            .id(candidate.id)
+            // Tabs that fit stay put; only a row that is too long scrolls.
+            ViewThatFits(in: .horizontal) {
+                chipRow
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onChange(of: section) { _, value in if value == section { sectionMotion.complete(value) } }
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal, showsIndicators: false) { chipRow.padding(.trailing, 36) }
+                        .onAppear { reader.scrollTo(section.id, anchor: .center) }
+                        .onChange(of: section) { _, value in
+                            guard value == section else { return }
+                            motion.perform(animated: sectionMotion.shouldAnimate(value)) { reader.scrollTo(value.id, anchor: .center) }
+                            sectionMotion.complete(value)
                         }
-                    }
-                    .padding(.leading)
-                    .padding(.trailing, 8)
-                }
-                .onAppear { reader.scrollTo(section.id, anchor: .center) }
-                .onChange(of: section) { _, value in
-                    guard value == section else { return }
-                    motion.perform(animated: sectionMotion.shouldAnimate(value)) { reader.scrollTo(value.id, anchor: .center) }
-                    sectionMotion.complete(value)
+                        // The chips fade out at the edge instead of being cut off.
+                        .mask {
+                            HStack(spacing: 0) {
+                                Rectangle()
+                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: 36)
+                            }
+                        }
                 }
             }
             if ownsProfile {
-                Menu {
-                    NavigationLink { ProfileThemePickerView(account: model.viewerAccount) } label: {
-                        Label("Тема витрины", systemImage: "paintpalette")
-                    }
-                    NavigationLink { ProfilePinnedSectionView(account: model.viewerAccount) } label: {
-                        Label("Закрепить секцию", systemImage: "pin")
-                    }
-                    Button {
-                        if (2...ProfileEditorRules.showcaseLimit).contains(showcased.count) {
-                            section = .badges
-                            isOrderingBadges = true
-                        } else if model.badgeErrorMessage != nil {
-                            notice = "Не удалось проверить закреплённые значки. Обновите профиль и попробуйте снова."
-                        } else { notice = "Закрепите хотя бы два значка, чтобы изменить порядок." }
-                    } label: {
-                        Label("Изменить порядок", systemImage: "arrow.up.arrow.down")
-                    }
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.ax(.title3))
-                        .frame(width: 48, height: 44)
+                Button { showsShowcaseSettings = true } label: {
+                    Image(systemName: "pencil")
+                        .font(.ax(.subheadline, .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(Theme.cardOnTint, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Настройки секций профиля")
+                .buttonStyle(.plain)
+                .padding(.trailing, 12)
+                .padding(.leading, 4)
+                .accessibilityLabel("Настройки витрины")
                 .disabled(isLoading || !hasCurrentViewer || model.viewerAccount == nil)
+                .popupSheet(isPresented: $showsShowcaseSettings) {
+                    ProfileShowcaseSettingsSheet(account: model.viewerAccount,
+                                                 pinnedTitle: (ProfileSection(rawValue: profile?.pinnedSectionId ?? 0) ?? .statistics).title,
+                                                 showcasedCount: showcased.count) {
+                        showsShowcaseSettings = false
+                        reorderShowcase()
+                    }
+                }
             }
         }
         .padding(.vertical, 12)
+    }
+
+    private var chipRow: some View {
+        HStack(spacing: 8) {
+            ForEach(profile?.visibleSections ?? []) { candidate in
+                Button { selectSection(candidate) } label: {
+                    HStack(spacing: 6) {
+                        SelectionLabel(title: candidate.title, isSelected: section == candidate,
+                                       style: .footnote, systemImage: candidate.systemImage)
+                        if candidate.rawValue == (profile?.pinnedSectionId ?? 0) {
+                            Image(systemName: "pin.fill").font(.system(size: 11))
+                                .accessibilityLabel("Закреплена")
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .frame(minHeight: 36)
+                    .background(Theme.cardOnTint, in: Capsule())
+                    .background {
+                        SelectionChipBackground(isSelected: section == candidate, shape: Capsule(),
+                                                color: Theme.popupBackground, namespace: sectionHighlight)
+                    }
+                    .overlay {
+                        if section == candidate { Capsule().fill(Color.primary.opacity(0.06)).allowsHitTesting(false) }
+                    }
+                    .foregroundStyle(section == candidate ? .primary : .secondary)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onKeyPress(.return) { selectSection(candidate, fromKeyboard: true); return .handled }
+                .onKeyPress(.space) { selectSection(candidate, fromKeyboard: true); return .handled }
+                .accessibilityAddTraits(section == candidate ? .isSelected : [])
+                .id(candidate.id)
+            }
+        }
+        .padding(.leading)
+        .padding(.trailing, 8)
+    }
+
+    private func reorderShowcase() {
+        if (2...ProfileEditorRules.showcaseLimit).contains(showcased.count) {
+            section = .badges
+            isOrderingBadges = true
+        } else if model.badgeErrorMessage != nil {
+            notice = "Не удалось проверить закреплённые значки. Обновите профиль и попробуйте снова."
+        } else { notice = "Закрепите хотя бы два значка, чтобы изменить порядок." }
     }
 
     private func selectSection(_ candidate: ProfileSection, fromKeyboard: Bool = false) {
@@ -606,14 +667,19 @@ struct ProfileView: View {
             if profile.isStatsHidden ?? false {
                 hiddenNotice
             } else {
-                ProfileStatisticsSection(profile: profile, profileID: profileID, viewer: model.viewerKey)
+                VStack(spacing: GroupedCard.spacing) {
+                    ProfileStatisticsSection(profile: profile, profileID: profileID, viewer: model.viewerKey)
+                    ProfileActivitySection(profile: profile, viewer: model.viewerKey)
+                    ProfileAllListsButton(profile: profile, viewer: model.viewerKey)
+                }
             }
         case .votes:
             if profile.isStatsHidden == true { hiddenNotice }
             else { ProfileVotesSection(profile: profile, viewer: model.viewerKey) }
         case .collections:
             if profile.isCountsHidden == true { hiddenCountsNotice }
-            else { ProfileCollectionsSection(collections: profile.collectionsPreview ?? [], profileID: profileID, viewer: model.viewerKey) }
+            else { ProfileCollectionsSection(collections: profile.collectionsPreview ?? [], totalCount: profile.collectionCount,
+                                           profileID: profileID, viewer: model.viewerKey) }
         case .comments:
             if profile.isCountsHidden == true { hiddenCountsNotice }
             else { ProfileCommentsSection(profile: profile, viewer: model.viewerKey) }
@@ -676,6 +742,20 @@ struct ProfileView: View {
         }
     }
 
+    private func setBlogMuted(_ muted: Bool, channelID: Int) async {
+        guard let account = model.viewerAccount, env.session.accountKey == account, !isTogglingBlogMute else { return }
+        isTogglingBlogMute = true
+        defer { isTogglingBlogMute = false }
+        do {
+            try await env.session.sendConfirmedAccountRequest(muted ? ChannelEndpoints.hide(channelID: channelID)
+                                                             : ChannelEndpoints.unhide(channelID: channelID), for: account)
+            blogMutedOverride = muted
+            notice = muted ? "Записи блога скрыты из ленты" : "Записи блога снова показываются в ленте"
+        } catch {
+            if !ProfileRequestFailure.isCancellation(error) { notice = Paginator<Release>.message(for: error) }
+        }
+    }
+
     private func toggleBlock(_ profile: Profile, for account: ProfileAccountKey?) async {
         guard let account, env.session.accountKey == account, !isChangingRelationship,
               !isLoading, hasCurrentViewer else { return }
@@ -702,9 +782,57 @@ struct ProfileView: View {
         }
     }
 
+    /// «уже 1 час» in an account's first day, «с <дата>» afterwards. Android has both
+    /// wordings; where it switches between them is assumed to be a day.
+    private func onProject(_ profile: Profile) -> String {
+        if let registerDate = profile.registerDate, registerDate > 0,
+           let recent = Self.firstDayAge(Date().timeIntervalSince1970 - TimeInterval(registerDate)) {
+            return recent
+        }
+        return "с \(registered(profile) ?? "—")"
+    }
+
+    static func firstDayAge(_ seconds: TimeInterval) -> String? {
+        guard seconds >= 0, seconds < 86_400 else { return nil }
+        let value = Int(seconds)
+        if value < 60 { return "уже несколько секунд" }
+        let isHours = value >= 3_600
+        let count = isHours ? value / 3_600 : value / 60
+        let one = isHours ? "час" : "минуту", few = isHours ? "часа" : "минуты", many = isHours ? "часов" : "минут"
+        let tail = count % 100, last = count % 10
+        let word = (11...14).contains(tail) ? many : (last == 1 ? one : ((2...4).contains(last) ? few : many))
+        return "уже \(count) \(word)"
+    }
+
     private func registered(_ profile: Profile) -> String? {
         guard let registerDate = profile.registerDate, registerDate > 0 else { return nil }
         return Format.date(Date(timeIntervalSince1970: TimeInterval(registerDate)))
+    }
+}
+
+/// A neutral pill with a dot in the role's colour.
+struct ProfileRoleChip: View {
+    let name: String
+    let hex: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(ProfileRoleColor.color(hex)).frame(width: 9, height: 9)
+                .accessibilityHidden(true)
+            Text(name).font(.ax(.footnote, .semibold)).lineLimit(1).fixedSize()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color.primary.opacity(0.11), in: Capsule())
+    }
+}
+
+/// A role colour as the server writes it, «#RRGGBB» with or without the hash.
+enum ProfileRoleColor {
+    static func color(_ hex: String?) -> Color {
+        var text = (hex ?? "").trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return Theme.accent }
+        return ThemeRGB(value).color
     }
 }
 
@@ -716,85 +844,137 @@ struct ProfileStatisticsSection: View {
     let profile: Profile
     let profileID: Int
     let viewer: ProfileViewerKey?
-    @State private var isShowingHelp = false
     @AppStorage(ProfileWatchTimeFormat.storageKey) private var watchTimeFormat = ProfileWatchTimeFormat.daysAndHours.rawValue
+    @Environment(AppEnvironment.self) private var env
+    @State private var showsHelp = false
 
     private var slices: [(status: ProfileListStatus, count: Int)] {
         ProfileListStatus.allCases.map { ($0, profile.listCount(for: $0)) }
     }
 
+    /// Beta 3: «В списках» as a card with a bar and a two-column legend, then two number
+    /// cards and a card with the genre / audience / theme lines. Lists under 1% are not
+    /// drawn in the bar (they stay in the legend), as on Android.
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-            HStack(alignment: .center, spacing: Theme.Spacing.row) {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(slices, id: \.status) { slice in
-                        NavigationLink {
-                            ProfileListView(profileID: profileID, status: slice.status, viewer: viewer)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(Theme.listColor(slice.status))
-                                    .frame(width: 12, height: 12)
-                                Text(slice.status.title)
-                                    .font(.ax(.subheadline))
-                                    .foregroundStyle(.primary)
-                                Text("\(slice.count)")
-                                    .font(.ax(.subheadline, .medium))
-                                    .monospacedDigit()
-                            }
+        let total = max(1, slices.reduce(0) { $0 + $1.count })
+        VStack(spacing: GroupedCard.spacing) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("В списках").font(.ax(.title3, .semibold))
+                    Spacer()
+                    Text(Format.count(slices.reduce(0) { $0 + $1.count })).font(.ax(.title3)).foregroundStyle(.secondary)
+                    // The ⓘ is on the viewer's own page only.
+                    if env.session.currentProfileID == profileID {
+                        Button { showsHelp = true } label: {
+                            Image(systemName: "info.circle").font(.ax(.title3)).foregroundStyle(.secondary)
+                                .frame(width: 32, height: 28).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).accessibilityLabel("Как работает статистика")
                     }
                 }
-                Spacer(minLength: 0)
-                DonutChart(slices: slices.map { (color: Theme.listColor($0.status), value: $0.count) })
-                    .frame(width: 140, height: 140)
-            }
-            .padding(.horizontal)
-
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(ProfileStatisticsPreferences(profile: profile).rows) { row in
-                    statLine(row.title, row.value)
+                GeometryReader { geometry in
+                    let visible = slices.filter { $0.count * 100 >= total }
+                    let widths = ReleaseDetailView.segmentWidths(counts: visible.map(\.count), available: geometry.size.width, gap: 3, minWidth: 0)
+                    HStack(spacing: 3) {
+                        ForEach(Array(visible.enumerated()), id: \.offset) { index, slice in
+                            Rectangle().fill(Theme.listColor(slice.status)).frame(width: widths[index])
+                        }
+                    }
+                    .clipShape(Capsule())
                 }
-                statLine("Просмотрено серий:", Format.count(profile.watchedEpisodeCount))
-                statLine("Время просмотра:", watchedTimeText)
+                .frame(height: 14)
+                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 12) {
+                    GridRow { legend(.watching); legend(.plan) }
+                    GridRow { legend(.completed); legend(.holdOn) }
+                    GridRow { legend(.dropped); Color.clear.frame(width: 1, height: 1) }
+                }
             }
-            .padding(.horizontal)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .groupedCard(.first)
 
-            Button("Узнать подробнее") { isShowingHelp = true }
-                .font(.ax(.subheadline, .medium))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+            HStack(spacing: GroupedCard.spacing) {
+                numberCard(Format.exact(profile.watchedEpisodeCount), "серий просмотрено")
+                // Under an hour there is no time worth a card.
+                if (profile.watchedTime ?? 0) >= 60 {
+                    numberCard(watchedTimeText, "время просмотра")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            let rows = ProfileStatisticsPreferences(profile: profile).rows
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(rows) { row in statLine(row.title, row.value) }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .groupedCard(.middle)
+            }
         }
-        .sheet(isPresented: $isShowingHelp) { ProfileStatisticsHelpView() }
+        .padding(.horizontal)
+        .popupSheet(isPresented: $showsHelp) { ProfileStatisticsHelpView() }
+    }
+
+    @ViewBuilder
+    private func legend(_ status: ProfileListStatus) -> some View {
+        // Android lists every status here, the empty ones too.
+        if let slice = slices.first(where: { $0.status == status }) {
+            NavigationLink {
+                ProfileListView(profileID: profileID, status: status, viewer: viewer)
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(Theme.listColor(status)).frame(width: 13, height: 13)
+                    Text(status.title).font(.ax(.body)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(Format.count(slice.count)).font(.ax(.body, .semibold)).monospacedDigit().foregroundStyle(.primary).lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+        } else {
+            Color.clear.frame(width: 1, height: 1)
+        }
+    }
+
+    private func numberCard(_ value: String, _ caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(value).font(.ax(.title2, .semibold)).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+            Text(caption).font(.ax(.subheadline)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .groupedCard(.middle)
     }
 
     private func statLine(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label).font(.ax(.subheadline, .medium))
-            Text(value).font(.ax(.subheadline)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label.trimmingCharacters(in: CharacterSet(charactersIn: ": ")))
+                .font(.ax(.subheadline)).foregroundStyle(.secondary)
+            Text(value).font(.ax(.body)).foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// `watchedTime` is reported in seconds.
+    /// `watchedTime` is reported in minutes.
     private var watchedTimeText: String {
-        (ProfileWatchTimeFormat(rawValue: watchTimeFormat) ?? .daysAndHours).text(seconds: profile.watchedTime ?? 0)
+        (ProfileWatchTimeFormat(rawValue: watchTimeFormat) ?? .daysAndHours).text(minutes: profile.watchedTime ?? 0)
     }
 }
 
 /// Donut of the five list counts, drawn in the Android chart's colours.
 struct DonutChart: View {
     let slices: [(color: Color, value: Int)]
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         GeometryReader { geometry in
             let side = min(geometry.size.width, geometry.size.height)
-            let thickness = side * 0.28
-            let circumference = max(1, .pi * (side - thickness) * max(1, displayScale))
-            let spans = ProfileDonutLayout.spans(values: slices.map(\.value), minimumFraction: min(0.02, 3 / circumference))
+            // Android's ring is noticeably thicker than a thin accent stroke.
+            let thickness = side * 0.34
+            // A fixed floor keeps a thin slice (e.g. 4 of 820) visible as a sliver,
+            // which pixel-thin circumference-derived minimums were rounding away.
+            let spans = ProfileDonutLayout.spans(values: slices.map(\.value), minimumFraction: 0.014)
             ZStack {
                 if spans.isEmpty {
                     Circle()
@@ -839,18 +1019,13 @@ struct Avatar: View {
                     Image(uiImage: image).renderingMode(.original).resizable().scaledToFill()
                 } placeholder: { Circle().fill(.quaternary) }
             } else {
-                CachedAsyncImage(url: url, maxPixelSize: size) { $0.resizable().scaledToFill() } placeholder: { Circle().fill(.quaternary) }
+                CachedAsyncImage(url: url, maxPixelSize: size, upscalesSmall: true) { $0.resizable().interpolation(.high).scaledToFill() } placeholder: { Circle().fill(.quaternary) }
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: ProfileAvatarVisibility.self,
-                                       value: geometry.frame(in: .global).intersects(UIScreen.main.bounds))
-            }
-        }
-        .onPreferenceChange(ProfileAvatarVisibility.self) { isVisible = $0 }
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .overlay(alignment: .bottomTrailing) {
             if isOnline {
                 Circle()
@@ -903,53 +1078,96 @@ struct ProfilePreviewList: View {
     }
 }
 
+/// The collections of a profile, as on Android: a row of covers with a second sheet
+/// peeking out behind each, and «Все коллекции» underneath.
 @MainActor
 struct ProfileCollectionsSection: View {
     let collections: [ReleaseCollection]
+    var totalCount: Int?
     let profileID: Int
     let viewer: ProfileViewerKey?
+    @State private var opened: ReleaseCollection?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.row) {
+        VStack(spacing: 18) {
             if collections.isEmpty {
                 ProfileEmptySection()
             } else {
-                ForEach(collections) { collection in
-                    NavigationLink {
-                        CollectionDetailView(collection: collection, viewer: viewer)
-                    } label: {
-                        HStack(spacing: Theme.Spacing.row) {
-                            CachedAsyncImage(url: collection.coverURL, maxPixelSize: 160) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: {
-                                Rectangle().fill(.quaternary)
-                            }
-                            .frame(width: 72, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(collection.displayTitle)
-                                    .font(.ax(.headline))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                Label(Format.count(collection.favoriteCount), systemImage: "heart")
-                                    .labelStyle(.compact)
-                                    .font(.ax(.caption))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(collections) { collection in
+                            // A button, not a link: several links in one scrolling row
+                            // would all answer the same tap.
+                            Button { opened = collection } label: { ProfileCollectionCard(collection: collection) }
+                                .buttonStyle(.plain)
+                                .containerRelativeFrame(.horizontal) { width, _ in
+                                    collections.count > 1 ? width * 0.84 : width
+                                }
                         }
-                        .padding(.horizontal)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .scrollTargetLayout()
+                    .limitedRowOverscroll()
                 }
-                NavigationLink("Показать все") { ProfileCollectionsView(profileID: profileID, viewer: viewer) }
-                    .font(.ax(.subheadline, .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                .scrollTargetBehavior(.viewAligned)
+                .contentMargins(.horizontal, 16, for: .scrollContent)
+                NavigationLink { ProfileCollectionsView(profileID: profileID, viewer: viewer) } label: {
+                    WideCardLabel(title: totalCount.map { "Все коллекции · \(Format.count($0))" } ?? "Все коллекции")
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
             }
         }
+        .padding(.top, 4)
+        .navigationDestination(item: $opened) { CollectionDetailView(collection: $0, viewer: viewer) }
+    }
+}
+
+private struct ProfileCollectionCard: View {
+    let collection: ReleaseCollection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The edge of the sheet behind the cover.
+            UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(0.16))
+                .frame(height: 8)
+                .padding(.horizontal, 14)
+            Color.clear
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .overlay {
+                    CachedAsyncImage(url: collection.coverURL, maxPixelSize: 700) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: { Rectangle().fill(.quaternary) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 14) {
+                        counter(collection.favoriteCount, systemImage: "bookmark")
+                        counter(collection.commentCount, systemImage: "bubble.left")
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(10)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Text(collection.displayTitle)
+                .font(.ax(.body, .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .padding(.top, 12)
+                .padding(.horizontal, 4)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func counter(_ value: Int?, systemImage: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: systemImage)
+            Text(Format.count(value)).monospacedDigit()
+        }
+        .font(.ax(.subheadline, .medium))
+        .foregroundStyle(.white)
     }
 }
 
@@ -987,6 +1205,7 @@ struct ProfileListsView: View {
 @MainActor
 struct ProfileListView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.appThemePalette) private var palette
 
     let profileID: Int
     @State private var status: ProfileListStatus
@@ -1009,26 +1228,22 @@ struct ProfileListView: View {
         List {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let paginator {
-                HStack {
-                    Text(paginator.totalCount.map { "\(Format.count($0)) всего" } ?? "—").foregroundStyle(.secondary)
-                    Spacer()
-                    Text(sort.title).foregroundStyle(.secondary).lineLimit(2)
-                }.font(.ax(.caption))
+                ReleaseListHeader(totalCount: paginator.totalCount, sort: $sort,
+                                  canShuffle: !isLoadingRandom && !paginator.items.isEmpty) {
+                    Task { await openRandom() }
+                }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 PaginatedContent(paginator: paginator, emptyTitle: "Список пуст") { release in
-                    HStack {
-                        NavigationLink {
-                            ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
-                        } label: { ReleaseRow(release: release) }
-                        Button {
-                            if let viewer { actions = ProfileReleaseActionPresentation(release: release, viewer: viewer) }
-                        } label: { Image(systemName: "ellipsis").padding(10) }
-                        .buttonStyle(.borderless).accessibilityLabel("Действия с релизом")
+                    ReleaseListRow(release: release, style: .plain) {
+                        if let viewer { actions = ProfileReleaseActionPresentation(release: release, viewer: viewer) }
                     }
-                    .contextMenu {
-                        Button("Действия с релизом") {
-                            if let viewer { actions = ProfileReleaseActionPresentation(release: release, viewer: viewer) }
-                        }
-                    }
+                    .onTapGesture { randomRelease = release }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 12))
+                    .accessibilityAddTraits(.isButton)
                 }
                 ProfileSaveError(message: randomError)
             }
@@ -1037,34 +1252,8 @@ struct ProfileListView: View {
         .navigationTitle("Списки просмотра")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .safeAreaInset(edge: .top) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(ProfileListStatus.allCases) { candidate in
-                        Button { status = candidate } label: {
-                            Text(candidate.title).font(.ax(.subheadline)).padding(10)
-                                .background(status == candidate ? Theme.accent.opacity(0.15) : Color.clear, in: Capsule())
-                        }
-                        .buttonStyle(.plain).accessibilityAddTraits(status == candidate ? .isSelected : [])
-                    }
-                }.padding(.horizontal)
-            }.padding(.vertical, 8).background(.bar)
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await openRandom() } } label: { Image(systemName: "dice") }
-                    .disabled(isLoadingRandom || paginator?.items.isEmpty != false)
-                    .accessibilityLabel("Случайный релиз из этого списка")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                sortMenu("По добавлению", options: [.addedDescending, .addedAscending])
-                sortMenu("По году", options: [.releaseDateDescending, .releaseDateAscending])
-                sortMenu("По алфавиту", options: [.titleDescending, .titleAscending])
-                sortMenu("По рейтингу", options: [.ratingDescending, .ratingAscending])
-            } label: { Image(systemName: "arrow.up.arrow.down") }
-        } }
-        .refreshable { await paginator?.reload() }
+        .safeAreaInset(edge: .top, spacing: 0) { statusStrip }
+        .pullToRefresh { await paginator?.reload() }
         .task(id: "\(status.rawValue)-\(sort.rawValue)") {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -1081,14 +1270,39 @@ struct ProfileListView: View {
         .onChange(of: env.session.viewerKey) { _, current in
             if viewer != current { paginator = nil; actions = nil; randomRelease = nil; randomError = nil }
         }
-        .sheet(item: $actions) { ProfileReleaseActionsSheet(target: $0) }
+        .popupSheet(item: $actions) { ProfileReleaseActionsSheet(target: $0) }
         .navigationDestination(item: $randomRelease) { ReleaseDetailView(releaseID: $0.id, preloaded: $0, viewer: viewer) }
     }
 
-    private func sortMenu(_ title: String, options: [BookmarkSort]) -> some View {
-        Menu(title) {
-            ForEach(options) { option in Button(option.title) { sort = option } }
+    /// The five lists in one rounded strip, the open one filled.
+    private var statusStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(ProfileListStatus.allCases) { candidate in
+                        Button { status = candidate } label: {
+                            Text(candidate.title)
+                                .font(.ax(.subheadline, .medium))
+                                .foregroundStyle(status == candidate ? Color.primary : Color.secondary)
+                                .padding(.horizontal, 18).padding(.vertical, 10)
+                                .background(status == candidate ? Theme.accent.opacity(0.3) : Color.clear, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .id(candidate)
+                        .accessibilityAddTraits(status == candidate ? .isSelected : [])
+                    }
+                }
+                .padding(4)
+                .limitedRowOverscroll()
+            }
+            .clipShape(Capsule())
+            .onAppear { proxy.scrollTo(status, anchor: .center) }
+            .onChange(of: status) { _, selected in withAnimation { proxy.scrollTo(selected, anchor: .center) } }
         }
+        .floatingStrip()
+        .padding(.vertical, 6)
+        .background(palette.background.color)
     }
 
     private func openRandom() async {
@@ -1107,11 +1321,6 @@ struct ProfileListView: View {
             if !ProfileRequestFailure.isCancellation(error) { randomError = Paginator<Release>.message(for: error) }
         }
     }
-}
-
-private struct ProfileAvatarVisibility: PreferenceKey {
-    static var defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 /// Everything the profile has voted on.
@@ -1197,7 +1406,7 @@ struct ProfileVotesView: View {
                 } label: { Image(systemName: "arrow.up.arrow.down") }
             }
         } }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .task(id: "\(unrated)-\(sort.rawValue)") {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -1227,8 +1436,8 @@ struct ProfileVotesView: View {
             releaseActions = nil
             unratedPreview.reset()
         }
-        .sheet(item: $releaseActions) { ProfileReleaseActionsSheet(target: $0) }
-        .sheet(item: $rating) { request in
+        .popupSheet(item: $releaseActions) { ProfileReleaseActionsSheet(target: $0) }
+        .popupSheet(item: $rating) { request in
             RatingSheet(current: request.release.profileRating, distribution: request.release,
                          onVote: { score in Task { await vote(request, score: score) } },
                          onRemove: { Task { await vote(request, score: nil) } })
@@ -1263,22 +1472,34 @@ enum Plural {
     }
 
     static func votes(_ count: Int) -> String {
-        forms(count, one: "голос", few: "голоса", many: "голосов")
+        forms(count, one: "голос", few: "голоса", many: "голосов", exact: true)
     }
 
     static func replies(_ count: Int) -> String {
         forms(count, one: "ответ", few: "ответа", many: "ответов")
     }
 
+    static func subscribers(_ count: Int) -> String {
+        forms(count, one: "подписчик", few: "подписчика", many: "подписчиков")
+    }
+
+    static func comments(_ count: Int) -> String {
+        forms(count, one: "комментарий", few: "комментария", many: "комментариев")
+    }
+
     static func episodes(_ count: Int) -> String {
         forms(count, one: "эпизод", few: "эпизода", many: "эпизодов")
+    }
+
+    static func collections(_ count: Int) -> String {
+        forms(count, one: "коллекция", few: "коллекции", many: "коллекций")
     }
 
     static func days(_ count: Int) -> String { forms(count, one: "день", few: "дня", many: "дней") }
     static func hours(_ count: Int) -> String { forms(count, one: "час", few: "часа", many: "часов") }
 
-    private static func forms(_ count: Int, one: String, few: String, many: String) -> String {
-        let value = "\(Format.count(count)) "
+    private static func forms(_ count: Int, one: String, few: String, many: String, exact: Bool = false) -> String {
+        let value = "\(exact ? Format.exact(count) : Format.count(count)) "
         let mod100 = count % 100
         if (11...14).contains(mod100) { return value + many }
         switch count % 10 {

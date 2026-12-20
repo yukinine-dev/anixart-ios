@@ -1,19 +1,19 @@
 import SwiftUI
 import AnixartKit
 
-/// Главная with the shared profile header, preset tabs and release lists.
+/// Главная: a search field and the notification / settings buttons, a scrollable strip
+/// of tabs, and the selected tab's release list underneath.
 @MainActor
 struct HomeView: View {
-    @State private var tabScrollRevision = 0
-    @Environment(\.sectionScrollRevision) private var rootScrollRevision
-    @Environment(\.rootSearchRevision) private var searchRevision
-    @Environment(\.rootResetRevision) private var resetRevision
     @Environment(AppEnvironment.self) private var env
+    /// Grows each time the search button beside the bottom bar is tapped.
+    var searchRequest = 0
 
     @State private var preferences = HomePreferences()
     @State private var selection: HomeTab?
     @State private var isShowingSettings = false
     @State private var isShowingSearch = false
+    @State private var headerHidden = false
     @State private var isShowingTabSettings = false
     @State private var isShowingDefaultTab = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,45 +25,50 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header
-                tabStrip
-                Divider()
+                header.collapsible(headerHidden)
+                tabStrip.floatingStrip()
+                ContinueWatchingCard()
 
                 Group {
                     switch selection ?? preferences.defaultTab {
                     case .custom:
                         CustomFilterTabView(preferences: preferences)
                     case let tab:
-                        HomeTabListView(tab: tab)
+                        // A fresh list per tab: reusing one List for every tab left the old
+                    // rows and scroll offset behind and made the switch look broken.
+                    HomeTabListView(tab: tab).id(tab)
                     }
                 }
                 // Only the tab indicator/strip moves. New lists and their loading
                 // state must not inherit the selection's animation transaction.
-                .environment(\.sectionScrollRevision, rootScrollRevision + tabScrollRevision)
                 .transaction {
                     if selectionMotion.shouldAnimate(selection ?? preferences.defaultTab) {
                         $0.animation = nil; $0.disablesAnimations = true
                     }
                 }
             }
-            .onChange(of: searchRevision) { old, new in if new > old { isShowingSearch = true } }
+            .onChange(of: searchRequest) { _, _ in isShowingSearch = true }
+            .collapsesHeader($headerHidden)
+            .marksTabRoot()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $isShowingSearch) {
                 HomeSearchView()
             }
-            .sheet(isPresented: $isShowingSettings) {
+            .popupSheet(isPresented: $isShowingSettings) {
                 SettingsView()
             }
-            .sheet(isPresented: $isShowingDefaultTab) {
+            .popupSheet(isPresented: $isShowingDefaultTab) {
                 HomeDefaultTabSheet(preferences: preferences)
+            }
+            .task {
+                // CI photographs the settings popup through this launch route.
+                if LaunchScreen.current == .settings { isShowingSettings = true }
             }
             .task(id: env.session.viewerKey) {
                 if selection == nil { selection = preferences.defaultTab }
                 await env.session.refreshNotificationCount()
             }
         }
-        .id(resetRevision)
-        .onChange(of: resetRevision) { _, _ in isShowingSearch = false }
     }
 
     // MARK: - Header
@@ -91,31 +96,36 @@ struct HomeView: View {
                     .font(.ax(.title3))
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 8)
+            .padding(.trailing, 6)
+            .zIndex(1)
             .accessibilityLabel("Настройки вкладок")
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.tabGap) {
+                    HStack(spacing: 2) {
                         ForEach(HomeTab.allCases) { tab in
                             tabButton(tab)
                                 .id(tab)
                         }
                     }
-                    .padding(.horizontal, Theme.Spacing.tabGap / 2)
+                    .padding(4)
                 }
+                .clipShape(Capsule())
                 .onAppear {
-                    proxy.scrollTo(selection ?? preferences.defaultTab, anchor: .center)
+                    reveal(selection ?? preferences.defaultTab, with: proxy)
                 }
                 .onChange(of: selection) { _, new in
                     guard let new, new == selection else { return }
-                    motion.perform(animated: selectionMotion.shouldAnimate(new)) { proxy.scrollTo(new, anchor: .center) }
+                    motion.perform(animated: selectionMotion.shouldAnimate(new)) { reveal(new, with: proxy) }
                     selectionMotion.complete(new)
                 }
             }
         }
-        .sheet(isPresented: $isShowingTabSettings) {
+        .popupSheet(isPresented: $isShowingTabSettings) {
             CustomTabSettingsView(
                 current: preferences.customFilter ?? CustomTabFilter(),
                 onApply: {
@@ -127,21 +137,36 @@ struct HomeView: View {
         }
     }
 
+    /// Brings the chosen tab into view. Only the first two keep the strip at its start:
+    /// from the third on, going back to the start hid the very tab that was tapped
+    /// («Последнее» on a narrow screen).
+    private func reveal(_ tab: HomeTab, with proxy: ScrollViewProxy) {
+        let index = HomeTab.allCases.firstIndex(of: tab) ?? 0
+        if index <= 1 {
+            proxy.scrollTo(HomeTab.allCases[0], anchor: .leading)
+        } else if index == HomeTab.allCases.count - 1 {
+            proxy.scrollTo(tab, anchor: .trailing)
+        } else {
+            proxy.scrollTo(tab, anchor: .center)
+        }
+    }
+
     private func tabButton(_ tab: HomeTab) -> some View {
         let isSelected = (selection ?? preferences.defaultTab) == tab
         let title = tab == .custom ? preferences.customTabTitle : tab.title
 
         return Button { select(tab) } label: {
-            VStack(spacing: 8) {
-                SelectionLabel(title: title, isSelected: isSelected)
-                    .foregroundStyle(isSelected ? Theme.selection : Color.secondary)
-                // The Android strip marks the active tab with a short rounded
-                // underline the width of the label.
-                SelectionUnderline(isSelected: isSelected, namespace: tabIndicator, height: 4)
-            }
-            .fixedSize()
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
+            // The beta marks the active tab with a tonal pill instead of an underline.
+            SelectionLabel(title: title, isSelected: isSelected)
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background {
+                    SelectionChipBackground(isSelected: isSelected, shape: Capsule(),
+                                            color: Theme.accent.opacity(0.3), namespace: tabIndicator)
+                }
+                .fixedSize()
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onKeyPress(.return) { select(tab, fromKeyboard: true); return .handled }
@@ -158,7 +183,7 @@ struct HomeView: View {
     }
 
     private func select(_ tab: HomeTab, fromKeyboard: Bool = false) {
-        guard (selection ?? preferences.defaultTab) != tab else { tabScrollRevision += 1; return }
+        guard (selection ?? preferences.defaultTab) != tab else { return }
         selectionMotion.register(tab, fromKeyboard: fromKeyboard)
         motion.perform(animated: !fromKeyboard) { selection = tab }
     }
@@ -202,12 +227,12 @@ struct HomeSearchView: View {
                 .disabled(model?.hasCurrentViewer != true)
             }
         }
-        .sheet(isPresented: $isShowingFilter) {
+        .popupSheet(isPresented: $isShowingFilter) {
             if let model {
                 FilterSheet(current: model.filter, onApply: { model.apply(filter: $0) }, onReset: { model.resetFilter() })
             }
         }
-        .sheet(isPresented: voiceSearchPresentationBinding(model)) {
+        .popupSheet(isPresented: voiceSearchPresentationBinding(model)) {
             if let input = model?.voiceInput {
                 VoiceSearchSheet(model: input, onCancel: { model?.closeVoiceSearch(ifCurrent: input) },
                                  onRetry: { model?.retryVoiceSearch(ifCurrent: input) })

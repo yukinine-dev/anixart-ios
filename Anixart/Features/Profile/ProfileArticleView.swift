@@ -18,6 +18,9 @@ struct ProfileArticleView: View {
     @State private var isVoting = false
     @State private var votingComments = Set<Int>()
     @State private var actionError: String?
+    @State private var barHidden = false
+    @State private var showsAllComments = false
+    @State private var openedThread: ProfileComment?
 
     init(articleID: Int, preloaded: Article? = nil, viewer: ProfileViewerKey? = nil) {
         self.articleID = articleID
@@ -33,7 +36,10 @@ struct ProfileArticleView: View {
         ScrollView {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let article {
-                VStack(alignment: .leading, spacing: 24) {
+                // As on Android: the record and its comments are two black cards on a slightly
+                // lighter page, the first rounded at the bottom and the second at the top.
+                VStack(alignment: .leading, spacing: 10) {
+                  VStack(alignment: .leading, spacing: 24) {
                     articleHeader(article)
                     if article.isDeleted == true {
                         StatusMessageView(title: "Запись удалена", systemImage: "doc")
@@ -51,49 +57,43 @@ struct ProfileArticleView: View {
                             NavigationLink {
                                 ProfileArticleView(articleID: originalID, preloaded: repost.value, viewer: viewer)
                             } label: {
-                                Label(repost.value?.isDeleted == true ? "Запись удалена" : "Открыть исходную запись", systemImage: "arrow.2.squarepath")
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                                RepostedArticleCard(articleID: originalID, preloaded: repost.value, viewer: viewer)
                             }
+                            .buttonStyle(.plain)
                         }
                         articleActions(article)
-                        inlineComments(article)
                     }
+                  }
+                  .padding(20)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .background(Color(.systemBackground),
+                              in: UnevenRoundedRectangle(bottomLeadingRadius: 28, bottomTrailingRadius: 28, style: .continuous))
+                  if article.isDeleted != true {
+                    VStack(alignment: .leading, spacing: 16) { inlineComments(article) }
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.systemBackground),
+                                    in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous))
+                  }
+                  VStack(alignment: .leading, spacing: 24) {
                     if let error = resource.errorMessage {
                         StatusMessageView(title: "Не удалось обновить запись", message: error, retry: load)
                     }
                     if let error = actionError ?? composer.errorMessage { ProfileSaveError(message: error) }
+                  }
+                  .padding(.horizontal, 20)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.06))
             } else if viewer == nil || viewer == env.session.viewerKey {
                 ProfileResourceState(resource: resource, title: "Не удалось загрузить запись", retry: load)
             }
         }
         .navigationTitle("Запись")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                if article?.isDeleted != true {
-                    Button { showsVoters = true } label: { Label("Оценили", systemImage: "hand.thumbsup") }
-                    Button { showsReposts = true } label: { Label("Репостнули", systemImage: "arrowshape.turn.up.left") }
-                }
-                ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(articleID)")) {
-                    Label("Поделиться", systemImage: "square.and.arrow.up")
-                }
-                Button { UIPasteboard.general.url = AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(articleID)") } label: {
-                    Label("Скопировать ссылку", systemImage: "link")
-                }
-                if article?.isDeleted != true, let account = viewer?.account {
-                    Button {
-                        report = ProfileReportPresentation(kind: .article, entityID: articleID,
-                                                           title: "Запись из канала \(article?.channel?.title ?? "пользователя")", account: account)
-                    } label: { Label("Пожаловаться", systemImage: "flag") }
-                }
-            } label: { Image(systemName: "ellipsis") }
-            .disabled(!actionsEnabled)
-        } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { articleMenu } }
+        .hidesBottomBar()
+        .collapsesHeader($barHidden)
+        .toolbar(barHidden ? .hidden : .visible, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
             if viewer == env.session.viewerKey, article?.isDeleted != true {
                 ProfileCommentComposer(draft: $composer.message, isSpoiler: $composer.isSpoiler, viewer: viewer,
@@ -105,12 +105,23 @@ struct ProfileArticleView: View {
         .navigationDestination(isPresented: $showsVoters) {
             if let viewer { ProfileVotersView(source: .article(articleID), viewer: viewer) }
         }
+        .navigationDestination(item: $openedThread) { comment in
+            ProfileCommentDetailView(commentID: comment.threadRootID, category: .articles,
+                                     preloaded: comment.threadRootID == comment.id ? comment : nil,
+                                     fallbackLocation: .init(category: .articles, parentID: articleID),
+                                     viewer: viewer, authorProfileID: article.flatMap { authorID($0) })
+        }
+        .navigationDestination(isPresented: $showsAllComments) {
+            ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: articleID), viewer: viewer,
+                                          authorProfileID: article.flatMap { authorID($0) })
+        }
+        .opensAnixartLinks(viewer: viewer)
         .navigationDestination(isPresented: $showsReposts) {
             if let viewer { ProfileArticleRepostsView(articleID: articleID, viewer: viewer) }
         }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
         .fullScreenCover(item: $gallery) { ProfileImageGalleryView(urls: $0.urls, initialIndex: $0.initialIndex) }
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             _ = composer.captureViewer(viewer ?? env.session.viewerKey)
@@ -138,46 +149,74 @@ struct ProfileArticleView: View {
         }
     }
 
+    /// The footer of the record: framed comment, repost and share pills, then the votes.
     private func articleActions(_ article: Article) -> some View {
-        HStack(spacing: 18) {
-            NavigationLink {
-                ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: article.id), viewer: viewer)
-            } label: { Label(Format.count(article.commentCount), systemImage: "bubble.left") }
-            Button { showsReposts = true } label: { Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left") }
-            Spacer()
-            Button { Task { await voteArticle(-1) } } label: {
-                Image(systemName: "chevron.down").foregroundStyle(article.vote == -1 ? Theme.accent : Color.secondary)
-            }.accessibilityLabel("Не нравится")
-            Text(Format.count(article.voteCount)).monospacedDigit()
-            Button { Task { await voteArticle(1) } } label: {
-                Image(systemName: "chevron.up").foregroundStyle(article.vote == 1 ? Theme.accent : Color.secondary)
-            }.accessibilityLabel("Нравится")
+        VStack(alignment: .leading, spacing: 12) {
+            // Android signs the record only when the channel asks for it.
+            if article.isSigned == true, let author = article.author {
+                NavigationLink { ProfileView(profileID: author.id, viewer: viewer) } label: {
+                    Text("Автор: \(author.login ?? "Пользователь")").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 8) {
+                Button { showsAllComments = true } label: {
+                    footerPill { Label(Format.count(article.commentCount), systemImage: "bubble.left") }
+                }
+                Button { showsReposts = true } label: {
+                    footerPill { Label(Format.count(article.repostCount), systemImage: "arrowshape.turn.up.left") }
+                }
+                Spacer(minLength: 0)
+                Button { Task { await voteArticle(-1) } } label: {
+                    Image(systemName: "chevron.down").foregroundStyle(article.vote == -1 ? Theme.accent : Color.secondary)
+                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Не нравится")
+                Text(Format.count(article.voteCount)).monospacedDigit()
+                    .foregroundStyle(Theme.scoreColor(article.voteCount ?? 0))
+                Button { Task { await voteArticle(1) } } label: {
+                    Image(systemName: "chevron.up").foregroundStyle(article.vote == 1 ? Theme.accent : Color.secondary)
+                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Нравится")
+            }
+            .font(.ax(.subheadline)).foregroundStyle(.secondary)
         }
-        .font(.ax(.subheadline)).buttonStyle(.plain).disabled(!actionsEnabled || isVoting)
+        .buttonStyle(.plain).disabled(!actionsEnabled || isVoting)
+    }
+
+    private func footerPill<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+    }
+
+    /// Whose comments are tagged «Автор»: whoever wrote the record.
+    private func authorID(_ article: Article) -> Int? {
+        article.author?.id ?? article.channel?.blogProfileId
     }
 
     @ViewBuilder
     private func inlineComments(_ article: Article) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Комментарии").font(.ax(.title3, .semibold))
+                Text("Популярные и актуальные").font(.ax(.subheadline)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button("Показать все") { showsAllComments = true }
+            .buttonStyle(.plain).foregroundStyle(.primary)
+            .font(.ax(.subheadline, .medium))
+        }
         if let response = comments.value {
             if response.items.isEmpty, article.commentCount == 0 {
                 Text("Ещё никто не оставлял комментарии. Будьте первыми!").font(.ax(.subheadline)).foregroundStyle(.secondary)
             } else {
-                Text("Популярные и актуальные").font(.ax(.headline))
                 ForEach(response.items) { comment in
-                    ProfileCommentRow(comment: comment, viewer: viewer, onReply: { if !composer.isSending { composer.replyingTo = comment } },
-                                      onVote: { value in Task { await voteComment(comment, value) } },
-                                      isVoting: votingComments.contains(comment.id), actionsEnabled: actionsEnabled && !composer.isSending,
-                                      contextCategory: .articles)
-                    if (comment.replyCount ?? 0) > 0 {
-                        NavigationLink("Показать \(Plural.replies(comment.replyCount ?? 0))") {
-                            ProfileCommentDetailView(commentID: comment.threadRootID, category: .articles,
-                                                     preloaded: comment.threadRootID == comment.id ? comment : nil,
-                                                     fallbackLocation: .init(category: .articles, parentID: article.id), viewer: viewer)
-                        }
+                    CommentThreadBlock(replyCount: comment.replyCount ?? 0, onOpenReplies: { openedThread = comment }) {
+                        ProfileCommentRow(comment: comment, viewer: viewer, onReply: { if !composer.isSending { composer.replyingTo = comment } },
+                                          onVote: { value in Task { await voteComment(comment, value) } },
+                                          isVoting: votingComments.contains(comment.id), actionsEnabled: actionsEnabled && !composer.isSending,
+                                          contextCategory: .articles, authorProfileID: authorID(article))
                     }
-                }
-                NavigationLink("Показать все комментарии") {
-                    ProfileCommentsAtLocationView(location: .init(category: .articles, parentID: article.id), viewer: viewer)
                 }
             }
         } else {
@@ -219,27 +258,60 @@ struct ProfileArticleView: View {
 
     private func articleHeader(_ article: Article) -> some View {
         HStack(spacing: 14) {
+            if article.isPinned == true {
+                Image(systemName: "pin.fill").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(45)).accessibilityLabel("Закреплено")
+            }
             Avatar(url: AnixartURL.image(article.channel?.avatar ?? article.author?.avatar), size: 48)
             VStack(alignment: .leading, spacing: 4) {
                 if let channel = article.channel {
-                    if let owner = channel.blogProfileId {
-                        NavigationLink(channel.title ?? "Блог") { ProfileView(profileID: owner, viewer: viewer) }.font(.ax(.headline))
-                    } else {
-                        NavigationLink(channel.title ?? "Канал") {
-                            ProfileChannelView(channelID: channel.id, preloaded: channel, viewer: viewer)
-                        }.font(.ax(.headline))
+                    HStack(spacing: 6) {
+                        if let owner = channel.blogProfileId {
+                            NavigationLink(channel.title ?? "Блог") { ProfileView(profileID: owner, viewer: viewer) }.font(.ax(.headline))
+                        } else {
+                            NavigationLink(channel.title ?? "Канал") {
+                                ProfileChannelView(channelID: channel.id, preloaded: channel, viewer: viewer)
+                            }.font(.ax(.headline))
+                        }
+                        if channel.isVerified == true {
+                            VerifiedMark(size: 18)
+                        }
+                        CommentAuthorBadge(url: channel.badgeUrl, type: channel.badgeType, name: channel.badgeName)
                     }
+                    .buttonStyle(.plain)
                 } else { Text("Запись").font(.ax(.headline)) }
-                if let author = article.author {
-                    NavigationLink(author.login ?? "Автор") { ProfileView(profileID: author.id, viewer: viewer) }
-                        .font(.ax(.subheadline))
-                } else if let profileID = article.channel?.blogProfileId {
-                    NavigationLink("Открыть профиль") { ProfileView(profileID: profileID, viewer: viewer) }.font(.ax(.subheadline))
-                }
-                Text(ProfileDate.dateTime(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
+                Text(article.creationDate.flatMap { $0 > 0 ? Format.dateTime(Date(timeIntervalSince1970: TimeInterval($0))) : nil }
+                     ?? ProfileDate.ago(article.creationDate)).font(.ax(.caption)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private var articleMenu: some View {
+        Menu {
+            if article?.isDeleted != true {
+                Button { showsVoters = true } label: { Label("Оценили", systemImage: "hand.thumbsup") }
+                Button { showsReposts = true } label: { Label("Репостнули", systemImage: "arrowshape.turn.up.left") }
+            }
+            ShareLink(item: AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(articleID)")) {
+                Label("Поделиться", systemImage: "square.and.arrow.up")
+            }
+            Button { UIPasteboard.general.url = AnixartEnvironment.webBaseURL.appendingPathComponent("article/\(articleID)") } label: {
+                Label("Скопировать ссылку", systemImage: "doc.on.doc")
+            }
+            if article?.isDeleted != true, let account = viewer?.account {
+                Button(role: .destructive) {
+                    report = ProfileReportPresentation(kind: .article, entityID: articleID,
+                                                       title: "Запись из канала \(article?.channel?.title ?? "пользователя")", account: account)
+                } label: { ReportMenuLabel() }
+            }
+        } label: {
+            Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .foregroundStyle(.primary)
+        .accessibilityLabel("Действия с записью")
+        .disabled(!actionsEnabled)
     }
 }
 
@@ -276,7 +348,8 @@ struct ProfileArticleBlockView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: block.data?.alignment == "center" ? .center : .leading)
-            .padding(16).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.leading, 16).padding(.vertical, 2)
+            .overlay(alignment: .leading) { Capsule().fill(Theme.accent).frame(width: 4) }
         case "delimiter":
             HStack { Spacer(); Text("• • •").font(.ax(.title2)).foregroundStyle(.tertiary); Spacer() }.padding(.vertical, 10)
         case "list":
@@ -316,7 +389,7 @@ struct ProfileArticleBlockView: View {
         case "embed":
             VStack(alignment: .leading, spacing: 12) {
                 if let image = AnixartURL.image(block.data?.image) {
-                    CachedAsyncImage(url: image, maxPixelSize: 1200) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                    CachedAsyncImage(url: image, maxPixelSize: 600, upscalesSmall: true) { $0.resizable().interpolation(.high).scaledToFit() } placeholder: { Color.clear }
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 if let title = block.data?.title { ArticleInlineText(html: title, style: .headline) }
@@ -346,11 +419,16 @@ struct ProfileArticleBlockView: View {
             if let onOpenMedia { onOpenMedia(index) }
             else { gallery = ProfileGalleryPresentation(urls: files.compactMap { AnixartURL.image($0.url) }, initialIndex: index) }
         } label: {
-            CachedAsyncImage(url: AnixartURL.image(file.url), maxPixelSize: large ? 1200 : 600) { $0.resizable().scaledToFill() } placeholder: {
-                Rectangle().fill(.quaternary).overlay { ProgressView() }
-            }
-            .aspectRatio(large ? mediaRatio(file) : 1.35, contentMode: .fit)
-            .clipped()
+            Color.clear
+                .aspectRatio(large ? mediaRatio(file) : 1.35, contentMode: .fit)
+                .overlay {
+                    CachedAsyncImage(url: AnixartURL.image(file.url), maxPixelSize: large ? 500 : 250, upscalesSmall: true) { $0.resizable().interpolation(.high).scaledToFill() } placeholder: {
+                        Rectangle().fill(.quaternary).overlay { ProgressView() }
+                    }
+                }
+                .clipped()
+                .contentShape(Rectangle())
+                .pinchToZoom()
         }
         .buttonStyle(.plain).accessibilityLabel("Открыть изображение \(index + 1)")
     }
@@ -404,7 +482,7 @@ struct ProfileArticleRepostsView: View {
             if paginator == nil { paginator = Paginator { page in try await session.sendViewerRequest(ArticleEndpoints.reposts(id: articleID, page: page), for: viewer) } }
             await paginator?.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { paginator = nil } }
     }
 }

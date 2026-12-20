@@ -1,17 +1,62 @@
 import SwiftUI
+import UIKit
 import AnixartKit
 
 @MainActor
 struct RootView: View {
     @Environment(AppEnvironment.self) private var env
-    @State private var selection: Tab = LaunchScreen.current.tab
+    @State private var selection: Tab = RootView.initialTab()
+    @AppStorage(DeviceAppearancePreferenceKey.hidesTabLabels) private var hidesTabLabels = false
     @State private var homeNavigationRevision = 0
+    /// Sections are built when first opened and then kept, so each keeps its place.
+    @State private var visited: Set<Tab> = []
+    /// Grows each time the search button is tapped in that section.
+    @State private var searchRequests: [Tab: Int] = [:]
+    /// Sections whose first page is covered by a pushed one.
+    @State private var coveredRoots: Set<Tab> = []
+    /// Open pages of each section that show no bottom bar.
+    @State private var barlessPages: [Tab: Set<UUID>] = [:]
+    @State private var isKeyboardShown = false
+    /// False after installing and after signing out: the start page then stays until
+    /// «Пропустить» or a sign-in.
+    @AppStorage("onboarding.welcomeShown") private var welcomeShown = false
+    @Environment(\.scenePhase) private var scenePhase
 
-    typealias Tab = MainNavigationTab
-    @State private var searchRevisions: [Tab: Int] = [:]
-    @State private var resetRevisions: [Tab: Int] = [:]
-    @State private var sectionIsAtTop: [Tab: Bool] = [:]
-    @State private var scrollRevisions: [Tab: Int] = [:]
+    enum Tab: Hashable, CaseIterable {
+        // Four root sections (the beta moved Профиль behind the avatar); search and catalogue
+        // browsing are opened from the top panel, never from an additional root tab.
+        case home, discover, bookmarks, feed
+
+        var title: String {
+            switch self {
+            case .home: return "Главная"
+            case .discover: return "Обзор"
+            case .bookmarks: return "Закладки"
+            case .feed: return "Лента"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .home: return "house"
+            case .discover: return "safari"
+            case .bookmarks: return "bookmark"
+            case .feed: return "rectangle.topthird.inset.filled"
+            }
+        }
+    }
+
+    /// An explicit launch route wins; otherwise the section chosen in Настройки.
+    static func initialTab() -> Tab {
+        let route = LaunchScreen.current
+        if route != .home { return route.tab }
+        switch UserDefaults.standard.string(forKey: DeviceAppearancePreferenceKey.launchTab) {
+        case "discover": return .discover
+        case "bookmarks": return .bookmarks
+        case "feed": return .feed
+        default: return .home
+        }
+    }
 
     var body: some View {
         Group {
@@ -27,51 +72,110 @@ struct RootView: View {
             case .profile where env.session.currentProfileID == nil:
                 NavigationStack { SampleProfileScreen() }
             case .profile:
-                ProfileTabView()
+                NavigationStack { ProfileTabView() }
             default:
                 tabs
             }
         }
         .environment(\.returnToHome, homeAction)
-        .anixartAppearance()
-        .anixartColorScheme()
-        // Most of Anixart works signed out, so any screen that needs a session asks
-        // for the sheet through the session object rather than owning it.
-        .sheet(isPresented: Binding(
-            get: { env.session.isPresentingAuth },
-            set: { env.session.isPresentingAuth = $0 }
-        )) {
-            AuthView()
+        // The only way the sign-in page is shown. Two presentations of it (a cover and a
+        // sheet) could close at once and leave the screen black.
+        .fullScreenCover(isPresented: showsAuth) {
+            SignInFlowView()
         }
-    }
-
-    private var tabs: some View {
-        TabView(selection: $selection) {
-            ForEach(Tab.allCases, id: \.self) { tab in
-                tabContent(tab)
-                    .tag(tab)
-                    .environment(\.rootResetRevision, resetRevisions[tab, default: 0])
-                    .environment(\.sectionTopFeedback, { atTop in sectionIsAtTop[tab] = atTop })
-                    .environment(\.rootSearchRevision, searchRevisions[tab, default: 0])
-                    .environment(\.sectionScrollRevision, scrollRevisions[tab, default: 0])
+        .sheet(isPresented: showsTappedNotifications) {
+            NavigationStack { NotificationsView() }
+        }
+        .onChange(of: env.session.isSignedIn) { _, signedIn in
+            if signedIn { welcomeShown = true; return }
+            BackgroundNotifications.forgetAccount()
+            // After signing out, once the pages under it have finished closing.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                if !env.session.isSignedIn { welcomeShown = false }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            FloatingNavigationBar(selection: selection, onSelect: { tab in
-                if selection == tab {
-                    if sectionIsAtTop[tab, default: true] { resetRevisions[tab, default: 0] += 1 }
-                    scrollRevisions[tab, default: 0] += 1
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            ScreenDiagnostics.shared.setActive(phase == .active)
+            if phase == .background { BackgroundNotifications.schedule() }
+            if phase == .active { ScreenDiagnostics.shared.snapshot("app became active", after: 2) }
+        }
+        .anixartAppearance()
+        .anixartColorScheme()
+    }
+
+    /// Any screen that needs a session asks through the session object; the start page
+    /// asks by itself. Launch routes are for the CI screenshots and must open their
+    /// screen.
+    private var showsAuth: Binding<Bool> {
+        Binding(get: {
+            env.session.isPresentingAuth
+                || (!welcomeShown && !env.session.isSignedIn && LaunchScreen.current == .home)
+        }, set: { isShown in
+            guard !isShown else { return }
+            env.session.isPresentingAuth = false
+            env.session.asksBeforeSignIn = false
+            welcomeShown = true
+        })
+    }
+
+    /// A tapped notification waits until there is an account and no sign-in page.
+    private var showsTappedNotifications: Binding<Bool> {
+        Binding(get: {
+            NotificationTapRoute.shared.isRequested && env.session.isSignedIn && !showsAuth.wrappedValue
+        }, set: { isShown in
+            if !isShown { NotificationTapRoute.shared.isRequested = false }
+        })
+    }
+
+    /// All sections share one place; the bar below them is the app's own.
+    private var tabs: some View {
+        ZStack {
+            ForEach(Tab.allCases, id: \.self) { tab in
+                if tab == selection || visited.contains(tab) {
+                    tabContent(tab)
+                        .environment(\.tabRootReport, TabRootReport(set: { isShown in
+                            if isShown { coveredRoots.remove(tab) } else { coveredRoots.insert(tab) }
+                        }, hidesBar: { page, hides in
+                            if hides { barlessPages[tab, default: []].insert(page) } else { barlessPages[tab]?.remove(page) }
+                        }))
+                        .opacity(tab == selection ? 1 : 0)
+                        .zIndex(tab == selection ? 1 : 0)
+                        .allowsHitTesting(tab == selection)
+                        .accessibilityHidden(tab != selection)
                 }
-                else { selection = tab }
-            }, onSearch: { searchRevisions[selection, default: 0] += 1 })
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The glass floats over the page. Room for it is added to every section's
+        // navigation stack (`marksTabRoot`): a SwiftUI inset out here does not reach
+        // the pages inside one.
+        .overlay(alignment: .bottom) {
+            if !isKeyboardShown, barlessPages[selection, default: []].isEmpty {
+                BottomBar(selection: $selection, hidesLabels: hidesTabLabels,
+                          showsSearch: !coveredRoots.contains(selection),
+                          onReselect: { TabReselect.perform() },
+                          onSearch: { searchRequests[selection, default: 0] += 1 })
+            }
+        }
+        .background(SwipeBackInstaller().frame(width: 0, height: 0))
+        .onAppear { visited.insert(selection) }
+        .onChange(of: selection) { previous, current in
+            visited.insert(previous)
+            visited.insert(current)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isKeyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isKeyboardShown = false
         }
     }
 
     private var homeAction: RootHomeAction? {
         switch LaunchScreen.current {
         case .release, .randomRelease, .player, .kodik: return nil
-        case .profile: return nil
+        case .profile where env.session.currentProfileID == nil: return nil
         default:
             return RootHomeAction {
                 homeNavigationRevision += 1
@@ -83,10 +187,10 @@ struct RootView: View {
     @ViewBuilder
     private func tabContent(_ tab: Tab) -> some View {
         switch tab {
-        case .home: HomeView().id(homeNavigationRevision)
-        case .discover: DiscoverView()
-        case .bookmarks: BookmarksView()
-        case .feed: FeedView()
+        case .home: HomeView(searchRequest: searchRequests[.home, default: 0]).id(homeNavigationRevision)
+        case .discover: DiscoverView(searchRequest: searchRequests[.discover, default: 0])
+        case .bookmarks: BookmarksView(searchRequest: searchRequests[.bookmarks, default: 0])
+        case .feed: FeedView(searchRequest: searchRequests[.feed, default: 0])
         }
     }
 }
@@ -101,6 +205,8 @@ enum LaunchScreen: Equatable {
     case home
     case profile
     case feed
+    /// The first section with the settings popup open.
+    case settings
     case release(Int)
     /// `release` with no id: the smoke test does not know a live release id, so
     /// the app asks the server for one.
@@ -123,6 +229,7 @@ enum LaunchScreen: Equatable {
         switch value {
         case "profile": return .profile
         case "feed": return .feed
+        case "settings": return .settings
         // Retire the old diagnostic route without resurrecting a nonexistent tab.
         case "catalog": return .home
         case "release": return .randomRelease
@@ -146,6 +253,7 @@ enum LaunchScreen: Equatable {
 
     var tab: RootView.Tab {
         switch self {
+        case .profile: return .home
         case .feed: return .feed
         default: return .home
         }
@@ -172,29 +280,28 @@ struct RandomReleaseScreen: View {
                 ProgressView()
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if let model, model.hasCurrentViewer, model.release != nil {
+                Button {
+                    model.invalidate()
+                    Task { await model.load() }
+                } label: {
+                    Label("Еще случайный", systemImage: "shuffle")
+                        .font(.ax(.subheadline, .semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Theme.accent, in: Capsule())
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 16)
+                .padding(.bottom, 24)
+            }
+        }
         .task {
             if model == nil { model = RandomReleaseViewModel(session: env.session) }
             if model?.release == nil { await model?.load() }
-        }
-        .safeAreaInset(edge: .bottom, alignment: .trailing) {
-            if let model, model.hasCurrentViewer, model.release != nil {
-                VStack(alignment: .trailing, spacing: 8) {
-                    if let error = model.errorMessage {
-                        Text(error).font(.ax(.caption)).foregroundStyle(.red)
-                            .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    Button { Task { await model.load() } } label: {
-                        HStack {
-                            if model.isLoading { ProgressView() }
-                            Label("Ещё случайный", systemImage: "shuffle")
-                        }
-                        .padding(12).glassPill()
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isLoading)
-                }
-                .padding()
-            }
         }
         .toolbar(.visible, for: .navigationBar)
         .onChange(of: env.session.viewerKey) { _, current in if model?.viewer != current { model?.invalidate() } }
@@ -202,7 +309,7 @@ struct RandomReleaseScreen: View {
 }
 
 /// Someone's public profile, for the smoke test only: CI has no credentials, so
-/// the own-profile route would photograph the sign-in prompt rather than the screen
+/// the Профиль tab would photograph the sign-in prompt rather than the screen
 /// this is meant to check. Reached only through `-anixart-screen profile`.
 @MainActor
 struct SampleProfileScreen: View {

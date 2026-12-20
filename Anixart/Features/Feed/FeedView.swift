@@ -3,18 +3,20 @@ import AnixartKit
 
 @MainActor
 struct FeedView: View {
-    @State private var tabScrollRevision = 0
-    @Environment(\.sectionScrollRevision) private var rootScrollRevision
-    @Environment(\.rootSearchRevision) private var searchRevision
-    @Environment(\.rootResetRevision) private var resetRevision
+    var searchRequest = 0
     @Environment(AppEnvironment.self) private var env
     @State private var model: FeedViewModel?
-    @AppStorage("anixart.feed.selectedTab") private var savedTab = FeedTab.my.rawValue
+    /// The feed opens on «Моя лента», as on Android.
     @State private var selection: FeedTab = .my
-    @State private var path: [FeedRouteContext] = []
+    @State private var headerHidden = false
+    /// «Написать» comes with the drag back up and leaves with the drag down.
+    @State private var showsWrite = false
+    /// A type-erased path: a path of feed routes only would silently ignore the other
+    /// links of the pages opened from here, comments among them.
+    @State private var path = NavigationPath()
     @State private var showsSearch = false
     @State private var showsSettings = false
-    @State private var onlySubscribedManaged = true
+    @State private var onlySubscribedManaged = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
     @Namespace private var tabIndicator
@@ -25,25 +27,36 @@ struct FeedView: View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 BrowsingHeader(onSettings: { showsSettings = true })
-                tabs
-                Divider()
+                    .collapsible(headerHidden)
+                HStack(spacing: 0) { tabs.floatingStrip(); Spacer(minLength: 0) }
                 Group {
                     if let model, model.hasCurrentViewer {
                         if model.viewer.account == nil {
-                            SignInPromptView(message: "Войдите, чтобы читать свою ленту и свежие записи. Поиск записей, блогов и каналов доступен без входа.")
+                            SignInPromptView()
                         } else {
                             content(model)
                         }
                     } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
-                .environment(\.sectionScrollRevision, rootScrollRevision + tabScrollRevision)
                 .transaction {
                     if selectionMotion.shouldAnimate(selection) {
                         $0.animation = nil; $0.disablesAnimations = true
                     }
                 }
             }
-            .onChange(of: searchRevision) { old, new in if new > old { showsSearch = true } }
+            .collapsesHeader($headerHidden)
+            .onChange(of: headerHidden) { _, hidden in showsWrite = !hidden }
+            .overlay(alignment: .bottomTrailing) {
+                if let model, model.hasCurrentViewer, model.viewer.account != nil {
+                    FeedWriteButton(viewer: model.viewer, isShown: showsWrite && selection != .managed) {
+                        await model.fresh.reload()
+                        await model.my.reload()
+                    }
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: showsWrite)
+                }
+            }
+            .marksTabRoot()
+            .onChange(of: searchRequest) { _, _ in showsSearch = true }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: FeedRouteContext.self) { context in
                 if let model { FeedDestinationView(context: context, actions: model.actions) }
@@ -51,65 +64,69 @@ struct FeedView: View {
             .navigationDestination(isPresented: $showsSearch) {
                 if let model { FeedSearchView(viewer: model.viewer, actions: model.actions) }
             }
-            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .popupSheet(isPresented: $showsSettings) { SettingsView() }
             .task(id: env.session.viewerKey) {
                 if model?.viewer != env.session.viewerKey {
                     model = FeedViewModel(session: env.session)
                     if selection == .managed, !env.session.isSignedIn { selection = .my }
-                    onlySubscribedManaged = true
+                    onlySubscribedManaged = false
                 }
             }
-            .onAppear {
-                let saved = FeedTab(rawValue: savedTab) ?? .my
-                selection = FeedTab.visibleTabs(signedIn: env.session.isSignedIn).contains(saved) ? saved : .my
-            }
-            .onChange(of: selection) { _, tab in savedTab = tab.rawValue }
             .task(id: loadKey) { await model?.load(selection) }
             .onChange(of: model?.actions.membershipRevision) { _, revision in
                 if let revision, revision > 0 { Task { await model?.rebaseAfterMembershipChange() } }
             }
-            .onChange(of: env.session.viewerKey) { _, _ in path = []; showsSearch = false; selectionMotion.reset() }
+            .onChange(of: env.session.viewerKey) { _, _ in path = NavigationPath(); showsSearch = false; selectionMotion.reset() }
         }
-        .id(resetRevision)
-        .onChange(of: resetRevision) { _, _ in showsSearch = false; path = [] }
     }
 
     private var loadKey: FeedLoadKey { FeedLoadKey(viewer: model?.viewer, tab: selection, onlySubscribed: onlySubscribedManaged) }
 
-    private var tabs: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.tabGap) {
-                    ForEach(FeedTab.visibleTabs(signedIn: env.session.isSignedIn)) { tab in
-                        Button { select(tab) } label: {
-                            VStack(spacing: 8) {
-                                if tab == .managed { Image(systemName: "star.circle").font(.ax(.title3)) }
-                                else { SelectionLabel(title: tab.title, isSelected: selection == tab) }
-                                SelectionUnderline(isSelected: selection == tab, namespace: tabIndicator)
-                            }
-                            .foregroundStyle(selection == tab ? Theme.selection : Color.secondary)
-                            .fixedSize().padding(.vertical, 10).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .onKeyPress(.return) { select(tab, fromKeyboard: true); return .handled }
-                        .onKeyPress(.space) { select(tab, fromKeyboard: true); return .handled }
-                        .accessibilityLabel(tab.title)
-                        .accessibilityAddTraits(selection == tab ? [.isSelected] : [])
-                        .id(tab)
+    private var tabRow: some View {
+        HStack(spacing: 4) {
+            ForEach(FeedTab.visibleTabs(signedIn: env.session.isSignedIn)) { tab in
+                Button { select(tab) } label: {
+                    Group {
+                        if tab == .managed { Image(systemName: "star").font(.ax(.title3)) }
+                        else { SelectionLabel(title: tab.title, isSelected: selection == tab) }
                     }
-                }.padding(.horizontal, 16)
+                    .foregroundStyle(selection == tab ? Color.primary : Color.secondary)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background {
+                        SelectionChipBackground(isSelected: selection == tab, shape: Capsule(),
+                                                color: Theme.accent.opacity(0.3), namespace: tabIndicator)
+                    }
+                    .fixedSize().contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onKeyPress(.return) { select(tab, fromKeyboard: true); return .handled }
+                .onKeyPress(.space) { select(tab, fromKeyboard: true); return .handled }
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selection == tab ? [.isSelected] : [])
+                .id(tab)
             }
-            .onAppear { proxy.scrollTo(selection, anchor: .center) }
-            .onChange(of: selection) { _, tab in
-                guard tab == selection else { return }
-                motion.perform(animated: selectionMotion.shouldAnimate(tab)) { proxy.scrollTo(tab, anchor: .center) }
-                selectionMotion.complete(tab)
+        }
+        .padding(4)
+    }
+
+    /// The panel hugs its tabs while they fit and scrolls once they do not.
+    private var tabs: some View {
+        ViewThatFits(in: .horizontal) {
+            tabRow
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) { tabRow }
+                    .onAppear { proxy.scrollTo(selection, anchor: .center) }
+                    .onChange(of: selection) { _, tab in
+                        guard tab == selection else { return }
+                        motion.perform(animated: selectionMotion.shouldAnimate(tab)) { proxy.scrollTo(tab, anchor: .center) }
+                        selectionMotion.complete(tab)
+                    }
             }
         }
     }
 
     private func select(_ tab: FeedTab, fromKeyboard: Bool = false) {
-        guard selection != tab else { tabScrollRevision += 1; return }
+        guard selection != tab else { return }
         selectionMotion.register(tab, fromKeyboard: fromKeyboard)
         motion.perform(animated: !fromKeyboard) { selection = tab }
     }
@@ -118,13 +135,17 @@ struct FeedView: View {
     private func content(_ model: FeedViewModel) -> some View {
         switch selection {
         case .my:
-            FeedTimelineView(model: model.my, actions: model.actions, isActive: selection == .my) {
+            // Without subscriptions the suggestions say it all; no second «empty» notice.
+            FeedTimelineView(model: model.my, actions: model.actions, isActive: selection == .my,
+                             showsEmptyState: model.subscriptionCount.value?.subscriptionCount != 0) {
                 myHeader(model)
             }
         case .fresh:
             FeedTimelineView(model: model.fresh, actions: model.actions, isActive: selection == .fresh) { EmptyView() }
         case .managed:
             VStack(spacing: 0) {
+                // With nothing to manage only the empty notice is shown, without this row.
+                if !model.managed.paginator.items.isEmpty {
                 HStack {
                     Text("Управляемые").font(.ax(.headline))
                     Spacer()
@@ -136,6 +157,7 @@ struct FeedView: View {
                         Text("Только с подпиской").tag(true)
                     }.pickerStyle(.menu)
                 }.padding(.horizontal).padding(.vertical, 8)
+                }
                 FeedChannelListContent(model: model.managed, actions: model.actions, observesMembershipChanges: false)
             }
         }
@@ -143,13 +165,16 @@ struct FeedView: View {
 
     private func myHeader(_ model: FeedViewModel) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                NavigationLink(value: FeedRouteContext(route: .subscriptions, viewer: model.viewer)) {
-                    Label("Мои подписки", systemImage: "person.2")
-                }.buttonStyle(.plain)
-                Spacer()
-                FeedDateFilterButton(model: model.my)
-            }.font(.ax(.subheadline)).padding(.horizontal)
+            // Without subscriptions Android shows neither this row nor its date filter.
+            if !model.subscriptions.paginator.items.isEmpty {
+                HStack {
+                    NavigationLink(value: FeedRouteContext(route: .subscriptions, viewer: model.viewer)) {
+                        Label("Мои подписки", systemImage: "person.2")
+                    }.buttonStyle(.plain)
+                    Spacer()
+                    FeedDateFilterButton(model: model.my)
+                }.font(.ax(.subheadline)).padding(.horizontal)
+            }
             if model.subscriptions.paginator.items.isEmpty, let error = model.subscriptions.paginator.errorMessage {
                 StatusMessageView(title: "Не удалось загрузить подписки", message: error, retry: { await model.subscriptions.reload() })
             } else if !model.subscriptions.paginator.items.isEmpty {
@@ -175,12 +200,15 @@ struct FeedView: View {
             }
             if model.subscriptionCount.value?.subscriptionCount == 0, model.subscriptionCount.errorMessage == nil,
                model.subscriptions.paginator.items.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Ой, а подписок-то нет!").font(.ax(.headline))
+                VStack(spacing: 12) {
+                    StickerView(name: "sticker_7", size: 170)
+                    Text("Ой, а подписок-то нет!").font(.ax(.title3, .semibold))
                     Text("Но ничего страшного, Вы можете подписаться на популярные каналы из списка ниже")
-                        .font(.ax(.subheadline)).foregroundStyle(.secondary)
-                }.padding(.horizontal)
-                FeedChannelCarousel(channels: model.recommendations.paginator.items, viewer: model.viewer, actions: model.actions)
+                        .font(.ax(.title3)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
+                OverviewDivider()
+                FeedChannelRows(channels: model.recommendations.paginator.items, viewer: model.viewer, actions: model.actions)
                 if let error = model.recommendations.paginator.errorMessage {
                     StatusMessageView(title: "Не удалось загрузить каналы", message: error, retry: { await model.recommendations.reload() })
                 }
@@ -195,36 +223,50 @@ struct FeedTimelineView<Header: View>: View {
     let model: FeedTimelineModel
     let actions: FeedActionsModel
     let isActive: Bool
+    var showsEmptyState = true
     @ViewBuilder var header: Header
 
     var body: some View {
-        SectionScrollContainer {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    SectionStartAnchor()
-                    header
-                    if model.hasNewArticles {
-                        Button("Новые записи") { Task { await model.reload() } }
-                            .font(.ax(.subheadline, .medium)).frame(maxWidth: .infinity).padding(.vertical, 10)
-                    }
-                    if let error = actions.errorMessage {
-                        Text(error).font(.ax(.subheadline)).foregroundStyle(.red).padding(.horizontal)
-                    }
-                    PaginatedContent(paginator: model.paginator, emptyTitle: "Похоже, нет ни одной записи") { article in
-                        FeedArticleRow(source: article, actions: actions)
-                    }
-                    if let error = model.updateError {
-                        StatusMessageView(title: "Не удалось проверить новые записи", message: error, retry: { await model.checkForUpdates() })
-                    }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                header
+                if let error = actions.errorMessage {
+                    Text(error).font(.ax(.subheadline)).foregroundStyle(.red).padding(.horizontal)
+                }
+                PaginatedContent(paginator: model.paginator, emptyTitle: "Похоже, нет ни одной записи",
+                                 showsEmptyState: showsEmptyState) { article in
+                    FeedArticleRow(source: article, actions: actions)
+                }
+                if let error = model.updateError {
+                    StatusMessageView(title: "Не удалось проверить новые записи", message: error, retry: { await model.checkForUpdates() })
                 }
             }
         }
-        .refreshable { await model.reload() }
+        .pullToRefresh { await model.reload() }
+        // Android floats «Новые записи» over the top of the list as a pale pill.
+        .overlay(alignment: .top) {
+            if model.hasNewArticles {
+                Button { Task { await model.reload() } } label: {
+                    Label("Новые записи", systemImage: "arrow.up")
+                        .font(.ax(.subheadline, .medium))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
+                        .background(Color.white.opacity(0.94), in: Capsule())
+                        .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.hasNewArticles)
         .task(id: ObjectIdentifier(model.paginator)) { if model.hasCurrentViewer { await model.paginator.loadFirstPageIfNeeded() } }
         .task(id: "\(isActive)-\(scenePhase == .active)") {
             guard isActive, scenePhase == .active, model.kind == .fresh else { return }
             while !Task.isCancelled, model.hasCurrentViewer {
-                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                // Counted from the last check, so opening a record does not start the wait over.
+                do { try await Task.sleep(for: .seconds(model.secondsUntilUpdateCheck())) } catch { return }
                 await model.checkForUpdates()
             }
         }
@@ -249,7 +291,12 @@ private struct FeedDateFilterButton: View {
                 ForEach(FeedDatePeriod.allCases) { Text($0.title).tag($0) }
             }
         } label: {
-            Label(model.filter.period.title, systemImage: "calendar")
+            // The default period is not spelled out beside «Мои подписки».
+            if model.filter.period == .latest {
+                Image(systemName: "calendar").frame(width: 32, height: 32).accessibilityLabel("Период")
+            } else {
+                Label(model.filter.period.title, systemImage: "calendar")
+            }
         }
         .buttonStyle(.plain)
     }

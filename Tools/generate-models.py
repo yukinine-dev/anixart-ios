@@ -49,6 +49,24 @@ TYPE_OVERRIDE = {
     ("CollectionComment", "profile"): "ProfileCompact",
 }
 
+# Lists in which the server may send a bare row id instead of an object. See
+# Models/WholeObjects.swift.
+WHOLE_OBJECTS = {
+    ("Profile", p) for p in (
+        "badgesPreview", "collectionsPreview", "commentsPreview", "friendsPreview",
+        "history", "releaseVideosPreview", "votes",
+    )
+}
+
+# Wire names the APK annotations do not carry, taken from real responses.
+JSON_KEY_OVERRIDE = {
+    ("ProfileCompact", "badgeId"): "badge_id",
+    ("ProfileCompact", "badgeName"): "badge_name",
+    ("ProfileCompact", "badgeType"): "badge_type",
+    ("ProfileCompact", "badgeUrl"): "badge_url",
+    ("Interesting", "isHidden"): "is_hidden",
+}
+
 # Types whose decoder coerces scalars instead of trusting the JSON type.
 #
 # The config responses are grab-bags of flags edited by hand on the server, and
@@ -138,7 +156,7 @@ def gen(cls, emit_name=None, extra_parents=()):
         st = swift_type(p["type"], cls, p["prop"])
         if st is None:
             skipped.append((p["prop"], p["type"])); continue
-        rows.append((swift_name(p["prop"]), st, p["json"], p["prop"]))
+        rows.append((swift_name(p["prop"]), st, JSON_KEY_OVERRIDE.get((cls, p["prop"]), p["json"]), p["prop"]))
 
     is_response = info.get("parent") == "Response" or any(MAP[x].get("parent") == "Response" for x in chain)
     has_id = any(r[3] == "id" for r in rows)
@@ -162,6 +180,8 @@ def gen(cls, emit_name=None, extra_parents=()):
             # loud decode failure instead of a silent nil that collides with every
             # other nil. A Room row id is NOT server-assigned -- those are in DROP.
             L.append("    public var %s: %s" % (sn, st))
+        elif (cls, raw) in WHOLE_OBJECTS:
+            L.append("    @WholeObjects public var %s: %s? = nil" % (sn, st))
         else:
             L.append("    public var %s: %s?" % (sn, st))
     L.append("")

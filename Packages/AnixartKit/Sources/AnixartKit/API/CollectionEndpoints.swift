@@ -28,6 +28,12 @@ public enum CollectionEndpoints {
         )
     }
 
+    /// «Коллекции недели» in Обзор: the same feed with `where=2` (week) and `sort=4`.
+    /// Found by matching the beta's on-screen cards against the server's responses.
+    public static func ofTheWeek(page: Int = 0) -> Endpoint<PageableResponse<ReleaseCollection>> {
+        all(page: page, previousPage: 0, where: 2, sort: 4)
+    }
+
     public static func byProfile(_ profileID: Int, page: Int) -> Endpoint<PageableResponse<ReleaseCollection>> {
         Endpoint(path: "collection/all/profile/\(profileID)/\(page)")
     }
@@ -47,6 +53,19 @@ public enum CollectionEndpoints {
 
     public static func removeFavorite(collectionID: Int) -> Endpoint<StatusResponse> {
         Endpoint(path: "collectionFavorite/delete/\(collectionID)", auth: .required)
+    }
+
+    /// `collectionMy/release/remove/{id}` (CollectionMyApi.releaseRemove, beta 3 APK). Codes:
+    /// 2 not found, 3 not owned, 4 invalid release, 5 not in collection, 6 deleted, 7 last release.
+    public static func removeRelease(collectionID: Int, releaseID: Int) -> Endpoint<StatusResponse> {
+        Endpoint(path: "collectionMy/release/remove/\(collectionID)",
+                 query: ["release_id": String(releaseID)], auth: .required)
+    }
+
+    /// `collectionMy/all/release/{r_id}/{page}`: the viewer's own collections that already
+    /// contain the release, used to pre-tick the «Добавить в коллекцию» sheet.
+    public static func mineContaining(releaseID: Int, page: Int) -> Endpoint<PageableResponse<ReleaseCollection>> {
+        Endpoint(path: "collectionMy/all/release/\(releaseID)/\(page)", auth: .required)
     }
 
     /// The APK's ReleaseAddCollectionResponse has only Response's status code.

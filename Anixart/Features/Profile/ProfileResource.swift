@@ -72,7 +72,7 @@ struct ProfileResourceState<Value: Decodable & Sendable>: View {
 
     var body: some View {
         if resource.isLoading || !resource.hasAttemptedLoad {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32)
+            LoadingSpinner().frame(maxWidth: .infinity).padding(.vertical, 32)
         } else if let message = resource.errorMessage {
             StatusMessageView(title: title, message: message, systemImage: "wifi.exclamationmark", retry: retry)
         } else if resource.value == nil {

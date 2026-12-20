@@ -6,6 +6,10 @@ public enum ReportEndpoints {
         Endpoint(path: "report/\(kind.path)/reasons", auth: .required)
     }
 
+    public static func send(episode request: EpisodeReportRequest) -> Endpoint<StatusResponse> {
+        Endpoint(method: .post, path: "report/episode", body: .json(request), auth: .required)
+    }
+
     public static func send(to kind: ReportTargetKind, request: ReportRequest) -> Endpoint<StatusResponse> {
         Endpoint(method: .post, path: "report/\(kind.path)", body: .json(request), auth: .required)
     }

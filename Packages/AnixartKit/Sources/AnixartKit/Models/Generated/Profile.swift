@@ -13,14 +13,14 @@ public struct Profile: Codable, Hashable, Sendable, Identifiable {
     public var badgeName: String?
     public var badgeType: Int?
     public var badgeUrl: String?
-    public var badgesPreview: [Badge]?
+    @WholeObjects public var badgesPreview: [Badge]? = nil
     public var banExpires: Int?
     public var banReason: String?
     public var blockListAddedDate: Int?
     public var collectionCount: Int?
-    public var collectionsPreview: [ReleaseCollection]?
+    @WholeObjects public var collectionsPreview: [ReleaseCollection]? = nil
     public var commentCount: Int?
-    public var commentsPreview: [ProfileComment]?
+    @WholeObjects public var commentsPreview: [ProfileComment]? = nil
     public var completedCount: Int?
     public var deletionDeleteAt: Int?
     public var deletionRequestedAt: Int?
@@ -29,8 +29,8 @@ public struct Profile: Codable, Hashable, Sendable, Identifiable {
     public var favoriteCount: Int?
     public var friendCount: Int?
     public var friendStatus: FriendStatusCode?
-    public var friendsPreview: [Profile]?
-    public var history: [Release]?
+    @WholeObjects public var friendsPreview: [Profile]? = nil
+    @WholeObjects public var history: [Release]? = nil
     public var holdOnCount: Int?
     public var id: Int
     public var instPage: String?
@@ -45,7 +45,7 @@ public struct Profile: Codable, Hashable, Sendable, Identifiable {
     public var privilegeLevel: Int?
     public var ratingScore: Int?
     public var registerDate: Int?
-    public var releaseVideosPreview: [ReleaseVideo]?
+    @WholeObjects public var releaseVideosPreview: [ReleaseVideo]? = nil
     public var roles: [RoleDto]?
     public var sponsorshipExpires: Int?
     public var status: String?
@@ -69,7 +69,7 @@ public struct Profile: Codable, Hashable, Sendable, Identifiable {
     public var videoCount: Int?
     public var vkPage: String?
     public var vote: Int?
-    public var votes: [Release]?
+    @WholeObjects public var votes: [Release]? = nil
     public var watchDynamics: [ProfileWatchDynamics]?
     public var watchedEpisodeCount: Int?
     public var watchedTime: Int?

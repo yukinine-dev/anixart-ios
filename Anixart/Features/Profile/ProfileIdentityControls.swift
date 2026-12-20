@@ -11,40 +11,34 @@ enum ProfileReputationCopy {
 @MainActor
 struct ProfileReputationBadge: View {
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let login: String
     let score: Int
     let isOwn: Bool
     let viewer: ProfileViewerKey?
     @Binding var infoPresentation: ProfileInfoPresentation?
     let onOwnInfo: () -> Void
+    @State private var showsHint = false
 
     var body: some View {
         Button {
             guard viewer == env.session.viewerKey else { return }
-            if infoPresentation != nil { infoPresentation = nil; return }
+            infoPresentation = nil
             if isOwn { onOwnInfo() }
-            else {
-                infoPresentation = ProfileInfoPresentation(source: .reputation, kind: ProfileInfoPresentationPolicy.kind(
-                    horizontal: horizontalSizeClass, vertical: verticalSizeClass, dynamicType: dynamicTypeSize))
-            }
+            else { showsHint.toggle() }
         } label: {
             Text("\(score)")
-                .font(.ax(.subheadline, .medium)).monospacedDigit()
-                .padding(.horizontal, 8).padding(.vertical, 3)
+                .font(.ax(.subheadline)).monospacedDigit()
+                .padding(.horizontal, 11).padding(.vertical, 3)
                 .foregroundStyle(Theme.listColor(.watching))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.listColor(.watching), lineWidth: 1))
+                // As on Android: a hairline in a quieter shade than the number.
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Theme.listColor(.watching).opacity(0.65), lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Уровень репутации \(login): \(score)")
-        .profileInfoPresentation($infoPresentation, source: .reputation, title: "Репутация пользователя") {
-            Text(ProfileReputationCopy.foreign(login: login, score: score))
-                .font(.ax(.body)).fixedSize(horizontal: false, vertical: true)
-        }
-        .onChange(of: env.session.viewerKey) { _, current in if viewer != current { infoPresentation = nil } }
+        .calloutBubble(isPresented: $showsHint, text: "Уровень репутации пользователя")
+        .onChange(of: env.session.viewerKey) { _, current in if viewer != current { showsHint = false } }
     }
 }
 
@@ -62,15 +56,7 @@ struct ProfileContactButton: View {
     @Binding var infoPresentation: ProfileInfoPresentation?
     @State private var copiedDiscord = false
 
-    private var contacts: [(name: String, icon: String, value: String)] {
-        guard profile.isSocialHidden != true else { return [] }
-        return [("VK", "person.2", profile.vkPage), ("Telegram", "paperplane", profile.tgPage),
-                ("Discord", "bubble.left.and.bubble.right", profile.discordPage), ("TikTok", "music.note", profile.ttPage)]
-            .compactMap { name, icon, value in
-                guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-                return (name, icon, value)
-            }
-    }
+    private var contacts: [(name: String, icon: String, value: String)] { ProfileSocialService.contacts(of: profile) }
 
     var body: some View {
         Button {
@@ -88,12 +74,13 @@ struct ProfileContactButton: View {
         .buttonStyle(.plain).accessibilityLabel("Связаться")
         .disabled(viewer != env.session.viewerKey)
         .profileInfoPresentation($infoPresentation, source: .contacts, title: "Контакты") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Связаться с \(profile.displayLogin)").font(.ax(.headline))
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Отправить сообщение").font(.ax(.title2))
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
                 if contacts.isEmpty {
                     Text(profile.isSocialHidden == true ? "Пользователь скрыл публичные контакты." : "Пользователь не указал публичные контакты.")
                         .font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ForEach(contacts, id: \.name) { contact in
                         Button {
@@ -104,14 +91,27 @@ struct ProfileContactButton: View {
                             }
                             else if contact.name == "Discord" { UIPasteboard.general.string = contact.value; copiedDiscord = true }
                         } label: {
-                            Label(contact.name, systemImage: contact.icon).font(.ax(.body))
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                            contactRow(contact.name) {
+                                Image(contact.icon).resizable().scaledToFit().frame(width: 28, height: 28)
+                            }
                         }.buttonStyle(.plain)
                     }
                 }
                 if copiedDiscord { Text("Имя Discord скопировано").font(.ax(.caption)).foregroundStyle(.secondary) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { infoPresentation = nil; copiedDiscord = false } }
+    }
+
+    /// One network per line, the way Android lists them: icon and the network's name.
+    private func contactRow<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 24) {
+            icon().frame(width: 28, height: 28)
+            Text(title == "VK" ? "ВКонтакте" : title).font(.ax(.title3))
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }

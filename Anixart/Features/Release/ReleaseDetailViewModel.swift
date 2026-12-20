@@ -83,6 +83,7 @@ final class ReleaseDetailViewModel {
         let previous = current.profileListStatus
 
         release?.profileListStatus = status?.rawValue
+        AppHaptics.shared.play(status != nil ? .bookmarkAdded : .bookmarkRemoved)
 
         do {
             try await session.sendConfirmedAccountRequest(endpoint, for: account)
@@ -104,6 +105,7 @@ final class ReleaseDetailViewModel {
         let wasFavorite = current.isFavorite ?? false
 
         release?.isFavorite = !wasFavorite
+        AppHaptics.shared.play(wasFavorite ? .bookmarkRemoved : .bookmarkAdded)
 
         do {
             if wasFavorite {
@@ -122,6 +124,18 @@ final class ReleaseDetailViewModel {
     }
 
     func vote(_ score: ReleaseVote) async {
+        // The server refuses a second score on top of an existing one (code 5);
+        // Android's «Изменить» first deletes the old score, so do the same.
+        if let old = release?.yourVote, (1...5).contains(old), let account = beginAction() {
+            defer { isPerformingAction = false }
+            do {
+                try await session.sendConfirmedAccountRequest(ReleaseEndpoints.deleteVote(releaseID: releaseID), for: account)
+                release?.yourVote = nil
+            } catch {
+                showActionError(error)
+                return
+            }
+        }
         await changeVote(ReleaseEndpoints.vote(releaseID: releaseID, score: score), value: score.rawValue)
     }
 
@@ -139,6 +153,7 @@ final class ReleaseDetailViewModel {
             // Own stars are acknowledged even when the following aggregate read
             // fails. That read's failure remains visible on the detail screen.
             release?.yourVote = value
+            if value != nil { AppHaptics.shared.play(.voteCast) }
             // The aggregate grade changes server-side, so refetch rather than guess.
             await load(allowDuringAction: true)
             await session.refreshProfile(for: account)
@@ -168,5 +183,6 @@ final class ReleaseDetailViewModel {
     private func showActionError(_ error: any Error) {
         guard hasCurrentViewer, !ProfileRequestFailure.isCancellation(error) else { return }
         actionError = Paginator<Release>.message(for: error)
+        AppHaptics.shared.play(.error)
     }
 }

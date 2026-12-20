@@ -36,6 +36,11 @@ public enum ProfileCommentEndpoints {
 }
 
 public enum ArticleEndpoints {
+    /// Publishes a record to a channel or blog the account may write to.
+    public static func create(channelID: Int, request: ArticleCreateRequest) -> Endpoint<StatusResponse> {
+        Endpoint(method: .post, path: "article/create/\(channelID)", body: .json(request), auth: .required)
+    }
+
     public static func hide(id: Int) -> Endpoint<StatusResponse> {
         Endpoint(path: "article/mute/\(id)", auth: .required)
     }

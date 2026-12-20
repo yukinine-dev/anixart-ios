@@ -8,6 +8,8 @@ struct ProfileReportPresentation: Identifiable {
     let entityID: Int
     let title: String
     let account: ProfileAccountKey
+    /// Only an episode report sends the object itself.
+    var episode: Episode? = nil
 }
 
 @MainActor
@@ -82,9 +84,14 @@ struct ProfileReportView: View {
         errorMessage = nil
         defer { isSending = false }
         do {
-            try await env.session.sendConfirmedAccountRequest(ReportEndpoints.send(to: target.kind, request: .init(
-                entityID: target.entityID, reasonID: reasonID, message: message
-            )), for: target.account)
+            let endpoint: Endpoint<StatusResponse>
+            if let episode = target.episode {
+                endpoint = ReportEndpoints.send(episode: .init(episode: episode, reasonID: reasonID, message: message))
+            } else {
+                endpoint = ReportEndpoints.send(to: target.kind, request: .init(
+                    entityID: target.entityID, reasonID: reasonID, message: message))
+            }
+            try await env.session.sendConfirmedAccountRequest(endpoint, for: target.account)
             if env.session.accountKey == target.account { dismiss() }
         } catch {
             if !ProfileRequestFailure.isCancellation(error) { errorMessage = Paginator<Release>.message(for: error) }
@@ -112,6 +119,7 @@ struct ProfileVotersView: View {
     let viewer: ProfileViewerKey
     @State private var filter: ProfileVoterFilter = .all
     @State private var paginator: Paginator<Profile>?
+    @State private var openedVoter: Profile?
 
     var body: some View {
         List {
@@ -128,13 +136,15 @@ struct ProfileVotersView: View {
                 }
                 .font(.ax(.subheadline))
                 PaginatedContent(paginator: paginator, emptyTitle: "Нет оценок") { profile in
-                    NavigationLink { ProfileView(profileID: profile.id, viewer: viewer) } label: {
-                        ProfileFriendRow(profile: profile)
-                    }
+                    Button { openedVoter = profile } label: { ProfileVoterRow(profile: profile) }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
             }
         }
         .listStyle(.plain)
+        .navigationDestination(item: $openedVoter) { ProfileView(profileID: $0.id, viewer: viewer) }
         .navigationTitle("Оценили")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -149,8 +159,41 @@ struct ProfileVotersView: View {
             paginator = list
             await list.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in if viewer != current { paginator = nil } }
+    }
+}
+
+/// One voter: the name in the colour of the vote and, instead of a chevron, the arrow
+/// they pressed. 2 is a vote for, 1 against.
+private struct ProfileVoterRow: View {
+    let profile: Profile
+
+    private var vote: CommentVote? { profile.vote.flatMap(CommentVote.init(rawValue:)) }
+    private var color: Color {
+        switch vote {
+        case .positive: return Theme.listColor(.watching)
+        case .negative: return Theme.listColor(.dropped)
+        case nil: return .primary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Avatar(url: profile.avatarURL, size: 48, isOnline: profile.isOnline == true)
+            HStack(spacing: 6) {
+                Text(profile.displayLogin).font(.ax(.body, .medium)).foregroundStyle(color).lineLimit(1)
+                if profile.isVerified == true { VerifiedMark(size: 18) }
+                CommentAuthorBadge(url: profile.badgeUrl, type: profile.badgeType, name: profile.badgeName)
+            }
+            Spacer(minLength: 0)
+            if let vote {
+                Image(systemName: vote == .positive ? "chevron.up" : "chevron.down")
+                    .font(.ax(.headline)).foregroundStyle(color)
+                    .accessibilityLabel(vote == .positive ? "Оценил положительно" : "Оценил отрицательно")
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -166,9 +209,20 @@ struct ProfileCommentSortHeader: View {
                 Picker("Сортировка", selection: $sort) {
                     ForEach(ProfileCommentSort.allCases) { Text($0.title).tag($0) }
                 }
-            } label: { Label(sort.title, systemImage: "arrow.up.arrow.down") }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                    Text(sort.title).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                }
+                .font(.ax(.subheadline, .medium)).foregroundStyle(Color.primary)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(Color.primary.opacity(0.09), in: Capsule())
+            }
         }
         .font(.ax(.subheadline))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -205,7 +259,7 @@ struct ProfileCommentContext: ViewModifier {
                     }
                 }
             }
-            .sheet(item: $report) { ProfileReportView(target: $0) }
+            .popupSheet(item: $report) { ProfileReportView(target: $0) }
             .onChange(of: env.session.viewerKey) { _, current in
                 if viewer != current { showsVoters = false; report = nil }
             }

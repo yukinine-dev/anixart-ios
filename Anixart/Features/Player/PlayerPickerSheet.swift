@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// "Выберите плеер": the three options, the "Спрашивать всегда" checkbox and
-/// Продолжить, as the Android dialog lays them out.
+/// "Выберите плеер": the Android dialog's three options and "Спрашивать всегда",
+/// laid out as an iOS dialog of large buttons.
 @MainActor
 struct PlayerPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -22,91 +22,83 @@ struct PlayerPickerSheet: View {
     let alternativeSourceName: String?
     let onContinue: (PlayerChoice) -> Void
 
-    @State private var selection: PlayerChoice = .web
     @State private var alwaysAsk = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Выберите плеер")
-                    .font(.ax(.title2, .medium))
-                // Anixart's hostings serve player pages, so a stream that was
-                // found came from somewhere else; say where before playing it.
-                if supportsDirectPlayback, let streamSourceName {
-                    Text("Видео найдено на «\(streamSourceName)»")
-                        .font(.ax(.subheadline))
-                        .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(spacing: 10) {
+                VStack(spacing: 4) {
+                    Text("Выберите плеер")
+                        .font(.ax(.headline))
+                    // Anixart's hostings serve player pages, so a stream that was
+                    // found came from somewhere else; say where before playing it.
+                    if supportsDirectPlayback, let streamSourceName {
+                        Text("Видео найдено на «\(streamSourceName)»")
+                            .font(.ax(.subheadline))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            }
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 6)
 
-            VStack(spacing: 12) {
                 ForEach(PlayerChoice.allCases) { option in
-                    optionRow(option)
+                    optionButton(option)
                 }
-            }
 
-            Divider()
-
-            Button {
-                alwaysAsk.toggle()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: alwaysAsk ? "checkmark.square.fill" : "square")
-                        .font(.ax(.title3))
-                        .foregroundStyle(alwaysAsk ? Theme.accent : .secondary)
-                    Text("Спрашивать всегда").font(.ax(.title3))
-                    Spacer()
+                Toggle(isOn: $alwaysAsk) {
+                    Text("Спрашивать всегда").font(.ax(.body))
                 }
-            }
-            .buttonStyle(.plain)
+                .tint(Theme.accent)
+                .padding(.horizontal, 20)
+                .frame(minHeight: 52)
 
-            HStack {
-                Spacer()
-                Button("Продолжить") {
-                    preferences.save(choice: selection, alwaysAsk: alwaysAsk)
-                    onContinue(selection)
-                    dismiss()
+                Button { dismiss() } label: {
+                    Text("Отмена")
+                        .font(.ax(.body))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .contentShape(Rectangle())
                 }
-                .font(.ax(.title3, .medium))
-                .foregroundStyle(.primary)
-                .disabled(!isAvailable(selection))
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
         }
-        .padding(24)
-        .presentationDetents([.medium, .large])
-        .onAppear {
-            selection = isAvailable(preferences.choice) ? preferences.choice : .web
-            alwaysAsk = preferences.alwaysAsk
-        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.fraction(0.68), .large])
+        .onAppear { alwaysAsk = preferences.alwaysAsk }
     }
 
-    private func optionRow(_ option: PlayerChoice) -> some View {
+    /// One tap picks the player and starts it, as in an iOS action dialog.
+    private func optionButton(_ option: PlayerChoice) -> some View {
         let available = isAvailable(option)
         return Button {
-            guard available else { return }
-            selection = option
+            preferences.save(choice: option, alwaysAsk: alwaysAsk)
+            onContinue(option)
+            dismiss()
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(option.title).font(.ax(.title3, .medium))
-                Text(summary(for: option, available: available))
-                    .font(.ax(.subheadline))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            // A row with a chevron: it opens the player, it is not a selection to confirm.
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(option.title).font(.ax(.body, .semibold))
+                    Text(summary(for: option, available: available))
+                        .font(.ax(.footnote))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.ax(.footnote, .semibold)).foregroundStyle(.tertiary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background {
-                // Theme.accent is a Color and .quaternary is a hierarchical
-                // style, so the two sides need erasing to one type.
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(
-                        selection == option ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.quaternary),
-                        lineWidth: 1
-                    )
-            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .opacity(available ? 1 : 0.45)
         }
         .buttonStyle(.plain)
+        .disabled(!available)
     }
 
     /// Only the web player can show a hosting's own page; the other two need a

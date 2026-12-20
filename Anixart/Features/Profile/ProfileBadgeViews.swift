@@ -70,7 +70,7 @@ final class ProfileBadgesModel {
         guard canEdit, response?.profile?.id == account.profileID,
               viewer == account.viewerKey, session.accountKey == account, badge.id > 0 else { return false }
         let current = self.badge(id: badge.id, fallback: badge)
-        guard (action == .remove ? selectedID == badge.id : current.isOwned == true) else { return false }
+        guard (action == .remove ? selectedID == badge.id : current.isOwned != false) else { return false }
         if action == .pin, !showcased.contains(where: { $0.id == badge.id }),
            showcased.count >= ProfileEditorRules.showcaseLimit {
             errorMessage = "Можно закрепить не более трёх значков. Сначала открепите один из них."
@@ -127,7 +127,8 @@ struct ProfileBadgesView: View {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let response = model.response {
                 VStack(alignment: .leading, spacing: 28) {
-                    if selecting, ownsProfile, let profile = response.profile ?? env.session.profile {
+                    if selecting, ownsProfile, !hasNoBadges(response),
+                       let profile = response.profile ?? env.session.profile {
                         ProfileBadgeCommentPreview(profile: profile)
                     }
                     if ownsProfile, let recent = response.recent, !recent.isEmpty {
@@ -168,12 +169,15 @@ struct ProfileBadgesView: View {
                             }
                         }
                     }
-                    if (response.sections ?? []).allSatisfy({ ProfileBadgePreview(badges: $0.content ?? [], totalCount: $0.count).isEmpty }),
-                       model.showcased.isEmpty, !ownsProfile || (response.recent ?? []).isEmpty {
+                    if hasNoBadges(response) {
                         if (response.totalCount ?? 0) > 0 {
                             StatusMessageView(title: "Список значков недоступен",
                                               message: "Сервер указал количество, но не вернул категории. Попробуйте обновить список.", retry: reload)
-                        } else { ProfileEmptySection(message: "Значков пока нет") }
+                        } else {
+                            AndroidEmptyPage(title: "Значков пока нет :(",
+                                             detail: "Вы можете получить значки за определенные действия, участие в событиях и конкурсах")
+                                .containerRelativeFrame(.vertical, alignment: .center) { height, _ in height * 0.8 }
+                        }
                     }
                     ProfileSaveError(message: model.resource.errorMessage)
                 }
@@ -189,15 +193,14 @@ struct ProfileBadgesView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if ownsProfile {
                     Menu {
-                        Button { claimsBadge = true } label: { Label("Получить по коду", systemImage: "gift") }
-                        Button { showsHelp = true } label: { Label("О значках", systemImage: "info.circle") }
+                        // The Android order and words.
+                        NavigationLink("Изменить порядок") { ProfileBadgeOrderView(profileID: profileID, account: account) }
+                        Button("Получить по коду") { claimsBadge = true }
+                        Button("О значках") { showsHelp = true }
                         if model.selectedID != nil {
-                            Button(role: .destructive) { confirmsRemove = true } label: { Label("Снять значок", systemImage: "minus.circle") }
+                            Button("Снять значок", role: .destructive) { confirmsRemove = true }
                         }
-                        NavigationLink { ProfileBadgeOrderView(profileID: profileID, account: account) } label: {
-                            Label("Изменить порядок", systemImage: "arrow.up.arrow.down")
-                        }
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis").rotationEffect(.degrees(90)) }
                     .disabled(!model.canEdit)
                 }
             }
@@ -214,15 +217,15 @@ struct ProfileBadgesView: View {
             claimsBadge = false
             confirmsRemove = false
         }
-        .refreshable { await reload() }
-        .sheet(item: $detail) { badge in
+        .pullToRefresh { await reload() }
+        .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model,
                                     selecting: selecting, viewer: viewer)
         }
-        .sheet(isPresented: $claimsBadge) {
+        .popupSheet(isPresented: $claimsBadge) {
             ProfileBadgeClaimView(account: account) { await reload() }
         }
-        .sheet(isPresented: $showsHelp) {
+        .popupSheet(isPresented: $showsHelp) {
             ProfileHelpSheet(title: "О значках", paragraphs: [
                 "Значки можно получать за просмотр аниме, участие в событиях и конкурсах, а также по коду или ссылке.",
                 "Установленный значок отображается рядом с никнеймом. Закрепление на витрине — отдельное действие; на ней можно разместить до трёх значков."
@@ -235,6 +238,11 @@ struct ProfileBadgesView: View {
                                             set: { if !$0 { model.errorMessage = nil } })) {
             Button("Понятно", role: .cancel) { model.errorMessage = nil }
         } message: { Text(model.errorMessage ?? "") }
+    }
+
+    private func hasNoBadges(_ response: ProfileBadgeSectionsResponse) -> Bool {
+        (response.sections ?? []).allSatisfy({ ProfileBadgePreview(badges: $0.content ?? [], totalCount: $0.count).isEmpty })
+            && model.showcased.isEmpty && (!ownsProfile || (response.recent ?? []).isEmpty)
     }
 
     private func badgeSection(_ title: String, badges: [Badge]) -> some View {
@@ -283,7 +291,7 @@ struct ProfileBadgeCategoryView: View {
         ScrollView {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let paginator {
-                if paginator.isLoadingFirstPage { ProgressView().padding(40) }
+                if paginator.isLoadingFirstPage { LoadingSpinner().padding(40) }
                 else if let error = paginator.errorMessage, paginator.items.isEmpty {
                     StatusMessageView(title: "Не удалось загрузить значки", message: error, retry: { await paginator.retry() })
                 } else if paginator.isEmpty { ProfileEmptySection(message: "Значков пока нет") }
@@ -301,7 +309,7 @@ struct ProfileBadgeCategoryView: View {
                         }
                     }
                     .padding()
-                    if paginator.state == .loading { ProgressView().padding() }
+                    if paginator.state == .loading { LoadingSpinner().padding() }
                     if let error = paginator.errorMessage {
                         StatusMessageView(title: "Не удалось загрузить следующую страницу", message: error, retry: { await paginator.retry() })
                     }
@@ -321,11 +329,11 @@ struct ProfileBadgeCategoryView: View {
             }
             await paginator?.loadFirstPageIfNeeded()
         }
-        .refreshable { await paginator?.reload() }
+        .pullToRefresh { await paginator?.reload() }
         .onChange(of: env.session.viewerKey) { _, current in
             if viewer != current { paginator = nil; detail = nil }
         }
-        .sheet(item: $detail) { badge in
+        .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model, selecting: selecting, viewer: viewer)
         }
     }
@@ -340,7 +348,8 @@ enum ProfileBadgeDetailEntry: Equatable, Sendable {
         // The header's Change action is navigation, not a claim or selection.
         // Flat installed badges need not carry isOwned for this read-only route.
         if self == .installedHeader { return .change }
-        guard badge.isOwned == true else { return nil }
+        // The lists of the own profile do not always say `is_owned`; only «no» hides the button.
+        guard badge.isOwned != false else { return nil }
         return isSelected ? .remove : .select
     }
 }
@@ -389,9 +398,10 @@ struct ProfileBadgeDetailSheet: View {
                         .padding(16)
                         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 28))
                         .overlay(RoundedRectangle(cornerRadius: 28).stroke(.quaternary))
-                    Text(ProfileBadgeStyle.rarityTitle(current.rarity)).font(.ax(.caption, .medium))
+                    Text(ProfileBadgeStyle.rarityTitle(current.rarity)).font(.ax(.caption, .semibold))
+                        .foregroundStyle(ProfileBadgeStyle.color(current.rarity))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        .background(ProfileBadgeStyle.color(current.rarity).opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
                     Text(current.name ?? "Значок").font(.ax(.title, .bold)).multilineTextAlignment(.center)
                     if let description = current.description, !description.isEmpty {
                         Text(description).font(.ax(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -401,35 +411,19 @@ struct ProfileBadgeDetailSheet: View {
                             .font(.ax(.subheadline)).foregroundStyle(.secondary)
                     }
                     if let timestamp = current.timestamp, timestamp > 0 {
-                        Text("Получен \(ProfileDate.text(timestamp))").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        Text("Получен \(Self.awardDate(timestamp))").font(.ax(.subheadline)).foregroundStyle(.secondary)
                     }
                     if let award = current.award {
                         if showsAward { ProfileBadgeAwardView(award: award, viewer: viewer) }
-                        else { Button("Как был получен") { showsAward = true }.padding(.vertical, 10) }
-                    }
-                    if let primaryAction {
-                        if primaryAction == .change {
-                            NavigationLink {
-                                ProfileBadgesView(profileID: profileID, selecting: true, viewer: viewer)
-                            } label: {
-                                Text(primaryAction.title).frame(maxWidth: .infinity).padding(.vertical, 10)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(model.isSaving)
-                        } else {
-                            Button {
-                                Task { await apply(primaryAction == .remove ? .remove : .select) }
-                            } label: {
-                                Text(primaryAction.title).frame(maxWidth: .infinity).padding(.vertical, 10)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!model.canEdit)
+                        else {
+                            Button("За что получен") { showsAward = true }
+                                .font(.ax(.body, .semibold)).foregroundStyle(.primary).padding(.vertical, 10)
                         }
                     }
                     if let error = model.errorMessage ?? model.resource.errorMessage {
                         Text(error).font(.ax(.subheadline)).foregroundStyle(.red)
                     }
-                    if model.resource.isLoading { ProgressView() }
+                    if model.resource.isLoading { LoadingSpinner() }
                     if model.resource.errorMessage != nil {
                         Button("Повторить загрузку") {
                             Task {
@@ -445,12 +439,26 @@ struct ProfileBadgeDetailSheet: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Значок")
+            // Held at the bottom, so it never scrolls out of reach.
+            .safeAreaInset(edge: .bottom) {
+                if viewer == env.session.viewerKey, let primaryAction { primaryButton(primaryAction) }
+                // Nothing to do with someone else's badge: Android keeps a wide «Закрыть».
+                else {
+                    Button { dismiss() } label: {
+                        Text("Закрыть").font(.ax(.headline)).foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Color.primary.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 24).padding(.vertical, 12)
+                    .background(Theme.popupBackground)
+                }
+            }
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if ownsProfile, current.isOwned == true {
+                    if ownsProfile, current.isOwned != false {
                         Button { Task { await apply(isPinned ? .unpin : .pin) } } label: {
                             Image(systemName: isPinned ? "pin.fill" : "pin")
                         }
@@ -464,6 +472,36 @@ struct ProfileBadgeDetailSheet: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(model.isSaving)
         .onAppear { model.errorMessage = nil }
+    }
+
+    @ViewBuilder
+    private func primaryButton(_ action: ProfileBadgeDetailPrimaryAction) -> some View {
+        let label = Text(action.title)
+            .font(.ax(.headline)).foregroundStyle(Theme.popupBackground)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Color.primary.opacity(0.88), in: Capsule())
+        Group {
+            if action == .change {
+                NavigationLink {
+                    ProfileBadgesView(profileID: profileID, selecting: true, viewer: viewer)
+                } label: { label }
+                .disabled(model.isSaving)
+            } else {
+                Button { Task { await apply(action == .remove ? .remove : .select) } } label: { label }
+                    .disabled(!model.canEdit)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .background(Theme.popupBackground)
+    }
+
+    /// «05.07.2026», as the Android window writes it.
+    private static func awardDate(_ timestamp: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.dateFormat = "dd.MM.yyyy"
+        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
     }
 
     private func apply(_ action: ProfileBadgesModel.Action) async {
@@ -512,8 +550,11 @@ struct ProfileBadgeTile: View {
     }
     var body: some View {
         VStack(spacing: 10) {
-            ProfileBadgeImage(badge: badge, size: compact ? 44 : 76).padding(compact ? 8 : 12)
-                .background(Color.primary.opacity(selected ? 0.12 : 0.035), in: RoundedRectangle(cornerRadius: 22))
+            Color.clear
+                .aspectRatio(compact ? 0.77 : 1, contentMode: .fit)
+                .overlay { ProfileBadgeImage(badge: badge, size: compact ? 50 : 84) }
+                .frame(maxWidth: 140)
+                .background(selected ? Color.primary.opacity(0.12) : Theme.cardOnTint, in: RoundedRectangle(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Theme.accent : ProfileBadgeStyle.color(badge.rarity).opacity(0.6), lineWidth: selected ? 2 : 1))
                 .overlay(alignment: .topLeading) {
                     if badge.isShowcased == true {
@@ -544,7 +585,8 @@ struct ProfileBadgeTile: View {
 
 enum ProfileBadgeGridLayout {
     static var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 12), count: ProfileBadgePreview.columnCount)
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: 16, alignment: .top),
+              count: ProfileBadgePreview.columnCount)
     }
 }
 
@@ -573,23 +615,27 @@ struct ProfileBadgePreviewGrid: View {
 
     private var preview: ProfileBadgePreview { ProfileBadgePreview(badges: badges, totalCount: totalCount) }
 
+    /// Every badge the profile came with: the way to the rest is the button under the
+    /// grid, so none gives up its place to a «ещё» tile.
+    private var shown: [Badge] { ProfileBadgePresentation.unique(badges) }
+
     var body: some View {
-        LazyVGrid(columns: ProfileBadgeGridLayout.columns, alignment: .leading, spacing: 20) {
-            ForEach(preview.badges) { badge in
-                Button { if viewer == env.session.viewerKey { detail = badge } } label: {
-                    ProfileBadgeTile(badge: badge, compact: true)
+        VStack(spacing: 18) {
+            LazyVGrid(columns: ProfileBadgeGridLayout.columns, alignment: .leading, spacing: 20) {
+                ForEach(shown) { badge in
+                    Button { if viewer == env.session.viewerKey { detail = badge } } label: {
+                        ProfileBadgeTile(badge: badge, compact: true)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
-            if preview.hasMore {
-                NavigationLink { ProfileBadgesView(profileID: profileID, viewer: viewer) } label: {
-                    ProfileBadgeMoreTile(remaining: preview.remainingCount)
-                }
-                .buttonStyle(.plain)
+            NavigationLink { ProfileBadgesView(profileID: profileID, viewer: viewer) } label: {
+                WideCardLabel(title: "Все значки · \(Format.count(preview.totalCount))")
             }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal)
-        .sheet(item: $detail) { badge in
+        .popupSheet(item: $detail) { badge in
             ProfileBadgeDetailSheet(badge: badge, profileID: profileID, model: model, viewer: viewer)
                 .task { if let viewer { await model.load(profileID: profileID, session: env.session, viewer: viewer) } }
         }

@@ -75,7 +75,7 @@ struct ReleaseQuickActionsSheet: View {
         .onChange(of: env.session.viewerKey) { _, current in
             if viewer != current { model?.invalidate(); showsStatuses = false }
         }
-        .sheet(isPresented: Binding(get: { feed != nil && showsStatuses }, set: { showsStatuses = $0 })) {
+        .popupSheet(isPresented: Binding(get: { feed != nil && showsStatuses }, set: { showsStatuses = $0 })) {
             if let feed, let current = currentRelease { HomeReleaseListSheet(release: current, model: feed) }
         }
         .confirmationDialog("Выберите статус просмотра", isPresented: Binding(get: { feed == nil && showsStatuses }, set: { showsStatuses = $0 }), titleVisibility: .visible) {

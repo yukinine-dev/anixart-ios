@@ -44,6 +44,7 @@ final class FeedTimelineModel {
     private(set) var hasNewArticles = false
     private(set) var updateError: String?
     private var updateGeneration = 0
+    @ObservationIgnored private var lastUpdateCheck: Date?
 
     init(kind: Kind, session: SessionController, filter: FeedFilter = FeedFilter()) {
         self.kind = kind
@@ -69,8 +70,16 @@ final class FeedTimelineModel {
         let current = paginator
         await current.reload()
         guard hasCurrentViewer, current === paginator, current.failedPage == nil else { return }
+        lastUpdateCheck = .now
         hasNewArticles = false
         updateError = nil
+    }
+
+    /// Seconds left of the 120 between two checks, counted from the last one or reload.
+    func secondsUntilUpdateCheck(now: Date = .now) -> Double {
+        let since = lastUpdateCheck ?? now
+        if lastUpdateCheck == nil { lastUpdateCheck = now }
+        return max(1, 120 - now.timeIntervalSince(since))
     }
 
     /// The APK's Fresh tab checks feed/latest every 120 seconds. The view owns
@@ -80,6 +89,7 @@ final class FeedTimelineModel {
         updateGeneration += 1
         let revision = updateGeneration
         let current = paginator
+        lastUpdateCheck = .now
         do {
             let response = try await session.sendViewerRequest(FeedEndpoints.latestArticle(), for: viewer)
             guard let id = response.articleId, id > 0 else {

@@ -38,11 +38,11 @@ struct FilteredReleasesView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await model?.paginator.reload() }
+        .pullToRefresh { await model?.paginator.reload() }
         .navigationDestination(item: $opened) { release in
             ReleaseDetailView(releaseID: release.id, preloaded: release, viewer: viewer)
         }
-        .sheet(item: $actionTarget) { release in
+        .popupSheet(item: $actionTarget) { release in
             if let viewer, let model { ReleaseQuickActionsSheet(release: release, viewer: viewer, feed: model) }
         }
         .task {

@@ -167,6 +167,8 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let url: URL?
     /// The longest edge this will be drawn at, in points.
     var maxPixelSize: CGFloat = 400
+    /// Enlarges a picture that came noticeably smaller than its place on screen.
+    var upscalesSmall = false
     @ViewBuilder var content: (Image) -> Content
     @ViewBuilder var placeholder: () -> Placeholder
 
@@ -202,6 +204,23 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
             guard !Task.isCancelled, key == requestKey else { return }
             image = loaded
             loadedKey = key
+            if upscalesSmall, let bitmap = loaded?.cgImage,
+               let factor = ImageUpscale.factor(longestSide: max(bitmap.width, bitmap.height),
+                                                wanted: CGFloat(key.pixelSize)) {
+                let better = await Task.detached(priority: .utility) { FrameZoom.render(bitmap, upscale: factor) }.value
+                guard !Task.isCancelled, key == requestKey, let better else { return }
+                image = better
+            }
         }
+    }
+}
+
+/// How much a small picture is worth enlarging: at most twice, and not for a shortfall
+/// too small to see.
+enum ImageUpscale {
+    static func factor(longestSide: Int, wanted: CGFloat) -> CGFloat? {
+        guard longestSide > 0, wanted > 0 else { return nil }
+        let factor = min(2, wanted / CGFloat(longestSide))
+        return factor > 1.2 ? factor : nil
     }
 }

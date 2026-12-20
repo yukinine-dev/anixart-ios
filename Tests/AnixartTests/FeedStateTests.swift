@@ -19,7 +19,7 @@ final class FeedStateTests: XCTestCase {
     }
 
     @MainActor
-    func testFourRootTabsAndOriginalFeedSections() {
+    func testRootTabsAreFourSectionsPlusSearchAndOriginalFeedSections() {
         XCTAssertEqual(RootView.Tab.allCases.map(\.title), ["Главная", "Обзор", "Закладки", "Лента"])
         XCTAssertEqual(FeedTab.allCases.map(\.title), ["Моя лента", "Свежее", "Управляемые"])
         XCTAssertEqual(FeedTab.visibleTabs(signedIn: false), [.my, .fresh])

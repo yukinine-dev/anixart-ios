@@ -26,6 +26,9 @@ enum AppVisualTheme: String, CaseIterable, Identifiable {
 
 enum AppAccentChoice: String, CaseIterable, Identifiable {
     case anixart, lavender, carmine, blue, green, amber
+    case salmon, rose, flamingo, orchid, lilac, periwinkle, sky
+    case azure, aqua, turquoise, mint, lime, lemon, olive
+    case mustard, tangerine, powder, silver, ice, steel
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -35,6 +38,26 @@ enum AppAccentChoice: String, CaseIterable, Identifiable {
         case .blue: return "Синий"
         case .green: return "Зелёный"
         case .amber: return "Янтарный"
+        case .salmon: return "Лосось"
+        case .rose: return "Роза"
+        case .flamingo: return "Фламинго"
+        case .orchid: return "Орхидея"
+        case .lilac: return "Сирень"
+        case .periwinkle: return "Барвинок"
+        case .sky: return "Небо"
+        case .azure: return "Лазурь"
+        case .aqua: return "Аква"
+        case .turquoise: return "Бирюза"
+        case .mint: return "Мята"
+        case .lime: return "Лайм"
+        case .lemon: return "Лимон"
+        case .olive: return "Олива"
+        case .mustard: return "Горчица"
+        case .tangerine: return "Апельсин"
+        case .powder: return "Пудра"
+        case .silver: return "Серебро"
+        case .ice: return "Лёд"
+        case .steel: return "Сталь"
         }
     }
     var seed: ThemeRGB {
@@ -44,6 +67,34 @@ enum AppAccentChoice: String, CaseIterable, Identifiable {
         case .blue: return ThemeRGB(0x1565C0)
         case .green: return ThemeRGB(0x26743B)
         case .amber: return ThemeRGB(0x936000)
+        case .salmon: return ThemeRGB(0xFEB4A9)
+        case .rose: return ThemeRGB(0xFFB1C1)
+        case .flamingo: return ThemeRGB(0xFFAED9)
+        case .orchid: return ThemeRGB(0xF9ABFF)
+        case .lilac: return ThemeRGB(0xD2BBFF)
+        case .periwinkle: return ThemeRGB(0xBAC2FF)
+        case .sky: return ThemeRGB(0x9FCAFF)
+        case .azure: return ThemeRGB(0x8ECDFF)
+        case .aqua: return ThemeRGB(0x4CDEF7)
+        case .turquoise: return ThemeRGB(0x66D9C8)
+        case .mint: return ThemeRGB(0x78DD77)
+        case .lime: return ThemeRGB(0xABE668)
+        case .lemon: return ThemeRGB(0xF6FFA4)
+        case .olive: return ThemeRGB(0xD4C970)
+        case .mustard: return ThemeRGB(0xE9C16C)
+        case .tangerine: return ThemeRGB(0xFEB976)
+        case .powder: return ThemeRGB(0xEBBCAC)
+        case .silver: return ThemeRGB(0xC6C6C6)
+        case .ice: return ThemeRGB(0xAECBDB)
+        case .steel: return ThemeRGB(0xBBC8D8)
+        }
+    }
+    /// A light colour: used as it is on dark pages and deepened for light ones, where
+    /// it would otherwise be unreadable.
+    var isPastel: Bool {
+        switch self {
+        case .anixart, .lavender, .carmine, .blue, .green, .amber: return false
+        default: return true
         }
     }
     static func stored(_ value: String?) -> AppAccentChoice { value.flatMap(Self.init(rawValue:)) ?? .anixart }
@@ -81,18 +132,25 @@ struct AppThemePalette: Equatable {
     let accent: ThemeRGB
     let selection: ThemeRGB
 
-    static func make(theme: AppVisualTheme, accent choice: AppAccentChoice, dark requestedDark: Bool) -> AppThemePalette {
+    /// `deepBlack` is the Android switch: black surfaces whenever the page is dark, with
+    /// any theme.
+    static func make(theme: AppVisualTheme, accent choice: AppAccentChoice, dark requestedDark: Bool,
+                     deepBlack: Bool = false) -> AppThemePalette {
         let dark = requestedDark || theme == .oled
+        let isDeep = theme == .oled || (deepBlack && dark)
         let black = ThemeRGB(0x000000), white = ThemeRGB(0xFFFFFF)
         // Accent mode defaults to the APK's carmine, normal mode to lavender.
         // A separately chosen lavender remains a real override, not a hidden swap.
         let effectiveChoice: AppAccentChoice = choice == .anixart && theme == .accented ? .carmine : choice
-        let seed = effectiveChoice.seed
+        // Tinted pages take the deepened colour, so text on them stays readable.
+        let seed = effectiveChoice.isPastel ? effectiveChoice.seed.mixed(with: black, amount: 0.5)
+                                            : effectiveChoice.seed
         let neutral = dark ? ThemeRGB(0x121212) : white
         let neutralSurface = dark ? ThemeRGB(0x252525) : ThemeRGB(0xF5F5F5)
         let foreground = dark ? ThemeRGB(0xE0E0E0) : ThemeRGB(0x212121)
         let primary: ThemeRGB
         if effectiveChoice == .anixart || effectiveChoice == .lavender { primary = dark ? ThemeRGB(0xE8DEF8) : seed }
+        else if effectiveChoice.isPastel { primary = dark ? effectiveChoice.seed : seed }
         else { primary = dark ? seed.mixed(with: white, amount: 0.48) : seed.mixed(with: black, amount: 0.18) }
         let background: ThemeRGB, surface: ThemeRGB, raised: ThemeRGB
         switch theme {
@@ -111,14 +169,53 @@ struct AppThemePalette: Equatable {
             surface = neutralSurface.mixed(with: seed, amount: dark ? 0.2 : 0.12)
             raised = neutralSurface.mixed(with: seed, amount: dark ? 0.27 : 0.17)
         }
-        return AppThemePalette(isOLED: theme == .oled, background: background, surface: surface, raisedSurface: raised,
-                               text: foreground, secondaryText: foreground.mixed(with: background, amount: 0.3),
+        let page = isDeep ? black : background
+        return AppThemePalette(isOLED: isDeep, background: page,
+                               surface: isDeep ? ThemeRGB(0x101010) : surface,
+                               raisedSurface: isDeep ? ThemeRGB(0x191919) : raised,
+                               text: foreground, secondaryText: foreground.mixed(with: page, amount: 0.3),
                                accent: primary, selection: theme == .accented || theme == .monet ? primary : foreground)
     }
 
     static func current(dark: Bool, defaults: UserDefaults = .standard) -> AppThemePalette {
         make(theme: AppVisualTheme.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme)),
-             accent: AppAccentChoice.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.accent)), dark: dark)
+             accent: AppAccentChoice.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.accent)), dark: dark,
+             deepBlack: defaults.bool(forKey: DeviceAppearancePreferenceKey.deepBlack))
+    }
+}
+
+/// The separate «OLED» theme became the «Глубокий чёрный» switch. Whoever had it keeps
+/// the same look: dark, on black. The choice between the other themes is gone too; only
+/// the accent colour stays.
+enum AppearanceMigration {
+    static func run(_ defaults: UserDefaults = .standard) {
+        splitContinueSetting(defaults)
+        retireTintedThemes(defaults)
+        guard defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme) == AppVisualTheme.oled.rawValue else { return }
+        defaults.set(AppVisualTheme.original.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
+        defaults.set(AppColorSchemePreference.dark.rawValue, forKey: DeviceAppearancePreferenceKey.colorScheme)
+        defaults.set(true, forKey: DeviceAppearancePreferenceKey.deepBlack)
+    }
+
+    /// «Акцентная» drew the standard accent as carmine, so that colour is kept for it.
+    private static func retireTintedThemes(_ defaults: UserDefaults) {
+        let theme = AppVisualTheme.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.visualTheme))
+        guard theme == .accented || theme == .monet else { return }
+        if theme == .accented,
+           AppAccentChoice.stored(defaults.string(forKey: DeviceAppearancePreferenceKey.accent)) == .anixart {
+            defaults.set(AppAccentChoice.carmine.rawValue, forKey: DeviceAppearancePreferenceKey.accent)
+        }
+        defaults.set(AppVisualTheme.original.rawValue, forKey: DeviceAppearancePreferenceKey.visualTheme)
+    }
+
+    /// Runs once: later the two switches live their own lives.
+    private static func splitContinueSetting(_ defaults: UserDefaults) {
+        let done = "playback.continuesFromLast.split"
+        guard !defaults.bool(forKey: done) else { return }
+        defaults.set(true, forKey: done)
+        if let shared = defaults.object(forKey: DeviceAppearancePreferenceKey.continueWatching) as? Bool {
+            defaults.set(shared, forKey: PlaybackPreferenceKey.continuesFromLast)
+        }
     }
 }
 
@@ -135,18 +232,21 @@ extension EnvironmentValues {
 @MainActor
 private struct AppAppearanceModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isPopupSurface) private var isPopup
     @AppStorage(DeviceAppearancePreferenceKey.visualTheme) private var theme = AppVisualTheme.original.rawValue
     @AppStorage(DeviceAppearancePreferenceKey.accent) private var accent = AppAccentChoice.anixart.rawValue
+    @AppStorage(DeviceAppearancePreferenceKey.deepBlack) private var deepBlack = false
 
     private var palette: AppThemePalette {
-        AppThemePalette.make(theme: AppVisualTheme.stored(theme), accent: AppAccentChoice.stored(accent), dark: scheme == .dark)
+        AppThemePalette.make(theme: AppVisualTheme.stored(theme), accent: AppAccentChoice.stored(accent),
+                             dark: scheme == .dark, deepBlack: deepBlack)
     }
     func body(content: Content) -> some View {
         content
             .environment(\.appThemePalette, palette)
             .tint(palette.accent.color)
             .scrollContentBackground(.hidden)
-            .background(palette.background.color.ignoresSafeArea())
+            .background((isPopup ? Theme.popupBackground : palette.background.color).ignoresSafeArea())
             .task(id: palette) {
                 // Do not mutate UIKit while SwiftUI is updating a sheet/picker.
                 await Task.yield()
@@ -161,11 +261,23 @@ private struct AppColorSchemeModifier: ViewModifier {
     @AppStorage(DeviceAppearancePreferenceKey.colorScheme) private var preference = AppColorSchemePreference.system.rawValue
     @AppStorage(DeviceAppearancePreferenceKey.visualTheme) private var theme = AppVisualTheme.original.rawValue
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// Ticks once a minute so a schedule switches on time without a relaunch.
+    @State private var now = Date()
+
+    private var style: UIUserInterfaceStyle {
+        let chosen = AppVisualTheme.stored(theme).colorScheme(
+            normal: (AppColorSchemePreference(rawValue: preference) ?? .system).colorScheme(lowPower: lowPower, now: now))
+        switch chosen {
+        case .light?: return .light
+        case .dark?: return .dark
+        default: return .unspecified
+        }
+    }
 
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(AppVisualTheme.stored(theme).colorScheme(
-                normal: (AppColorSchemePreference(rawValue: preference) ?? .system).colorScheme(lowPower: lowPower)))
+            .background(WindowStyleApplier(style: style).frame(width: 0, height: 0))
+            .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
@@ -207,11 +319,18 @@ enum AppThemeUIKit {
         UICollectionView.appearance().backgroundColor = .clear
         UITableViewCell.appearance().backgroundColor = palette.surface.uiColor
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for window in scene.windows {
+            for window in scene.windows where paints(level: window.windowLevel, className: NSStringFromClass(type(of: window))) {
                 window.backgroundColor = palette.background.uiColor
                 if let root = window.rootViewController { update(root, palette: palette) }
             }
         }
+    }
+
+    /// Only the app's own windows take the page colour. iOS keeps clear windows of its
+    /// own in the same scene for the keyboard and text menus, lying over the app: with
+    /// an opaque background one of them covers the whole screen.
+    static func paints(level: UIWindow.Level, className: String) -> Bool {
+        level == .normal && !className.contains("TextEffects") && !className.contains("Keyboard")
     }
 
     static func navigation(_ source: UINavigationBarAppearance, palette: AppThemePalette) -> UINavigationBarAppearance {

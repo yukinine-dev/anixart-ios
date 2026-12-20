@@ -12,41 +12,117 @@ struct ListPickerSheet: View {
     let current: ProfileListStatus?
     let onSelect: (ProfileListStatus?) -> Void
 
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(ProfileListStatus.allCases) { status in
-                    Button {
-                        onSelect(status == current ? nil : status)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Label(status.title, systemImage: status.systemImage)
-                            Spacer()
-                            if status == current {
-                                Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                            }
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                }
+    /// `nil` is «Не смотрю». The picked option moves up into the highlighted top slot
+    /// and the previous one drops into the list, so «Не смотрю» is no longer a fixed
+    /// row of its own.
+    @State private var picked: ProfileListStatus?
+    @State private var didPick = false
+    /// Row under the finger while it is held down and slid along the list.
+    @State private var hovered: ProfileListStatus??
+    @State private var rowFrames: [ProfileListStatus?: CGRect] = [:]
+    @State private var sheetHeight: CGFloat = 400
+    @Namespace private var slots
 
-                if current != nil {
-                    Button("Убрать из списков", role: .destructive) {
-                        onSelect(nil)
-                        dismiss()
-                    }
-                }
-            }
-            .navigationTitle("В список")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
-                }
+    private let options: [ProfileListStatus?] = [nil, .watching, .plan, .completed, .holdOn, .dropped]
+
+    init(current: ProfileListStatus?, onSelect: @escaping (ProfileListStatus?) -> Void) {
+        self.current = current
+        self.onSelect = onSelect
+        _picked = State(initialValue: current)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            row(picked, isTop: true)
+            Divider().padding(.vertical, 6)
+            ForEach(options.filter { $0 != picked }, id: \.self) { status in
+                row(status, isTop: false)
             }
         }
-        .presentationDetents([.medium])
+        .padding(.top, 20)
+        .padding(.bottom, 12)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { Color.clear.preference(key: PickerHeightKey.self, value: $0.size.height) })
+        .onPreferenceChange(PickerHeightKey.self) { sheetHeight = $0 }
+        .coordinateSpace(name: "pickerSheet")
+        .onPreferenceChange(RowFramesKey.self) { frames in
+            rowFrames = Dictionary(frames.map { ($0.status, $0.frame) }, uniquingKeysWith: { $1 })
+        }
+        // One gesture for tap and press-slide-release: the row under the finger lights
+        // up, and lifting the finger picks it.
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named("pickerSheet"))
+                .onChanged { value in hovered = status(at: value.location) }
+                .onEnded { value in
+                    let target = status(at: value.location)
+                    hovered = nil
+                    if let target { choose(target) }
+                }
+        )
+        .frame(maxHeight: .infinity, alignment: .top)
+        // Sized to the rows, so nothing is left empty below «Брошено».
+        .presentationDetents([.height(sheetHeight + 20)])
+        .presentationDragIndicator(.visible)
     }
+
+    private func title(_ status: ProfileListStatus?) -> String { status?.title ?? "Не смотрю" }
+    private func color(_ status: ProfileListStatus?) -> Color { status.map { Theme.listColor($0) } ?? .gray }
+
+    /// `.some(nil)` is the «Не смотрю» row; plain `nil` means no row is there.
+    private func status(at point: CGPoint) -> ProfileListStatus?? {
+        for (status, frame) in rowFrames where frame.contains(point) { return .some(status) }
+        return nil
+    }
+
+    private func choose(_ status: ProfileListStatus?) {
+        guard !didPick else { return }
+        didPick = true
+        if status != picked {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { picked = status }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            onSelect(status)
+            dismiss()
+        }
+    }
+
+    private func row(_ status: ProfileListStatus?, isTop: Bool) -> some View {
+        let isHovered: Bool = { if let h = hovered { return h == status } else { return false } }()
+        return Group {
+            HStack(spacing: 18) {
+                Circle().fill(color(status)).frame(width: 12, height: 12)
+                Text(title(status)).font(.ax(.title3))
+                Spacer()
+                if isTop {
+                    Image(systemName: "checkmark").font(.ax(.headline)).foregroundStyle(color(status))
+                }
+            }
+            .padding(.horizontal, 24)
+            .frame(height: 54)
+            .background(isTop ? color(status).opacity(0.28) : (isHovered ? Color.primary.opacity(0.10) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: RowFramesKey.self,
+                                   value: [RowFrame(status: status, frame: geo.frame(in: .named("pickerSheet")))])
+        })
+        .accessibilityAddTraits(.isButton)
+        .matchedGeometryEffect(id: status, in: slots)
+    }
+}
+
+private struct RowFrame: Equatable { let status: ProfileListStatus?; let frame: CGRect }
+
+private struct RowFramesKey: PreferenceKey {
+    static var defaultValue: [RowFrame] = []
+    static func reduce(value: inout [RowFrame], nextValue: () -> [RowFrame]) { value += nextValue() }
+}
+
+private struct PickerHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// Five-star rating with the vote distribution underneath.

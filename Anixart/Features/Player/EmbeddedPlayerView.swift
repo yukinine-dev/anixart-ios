@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import SwiftUI
 import UIKit
+import UserNotifications
 import AnixartKit
 
 /// The built-in player, laid out as the Android one: back, title and episode on
@@ -29,6 +30,12 @@ struct EmbeddedPlayerView: View {
 
     @State private var model = EmbeddedPlayerModel()
     @State private var isShowingEnhanceExplainer = false
+    @AppStorage(PlaybackPreferenceKey.smartSkip) private var smartSkip = true
+    @AppStorage(PlaybackPreferenceKey.landscapeOnly) private var landscapeOnly = true
+    @AppStorage("player.enhance.showsFrameRate") private var showsFrameRate = true
+    /// Kept with the preset it was measured under, so a switch shows no stale numbers.
+    @State private var measured: (preset: VideoEnhanceFilter.Strength, reading: FrameRateMeter.Reading)?
+    private var playerOrientations: UIInterfaceOrientationMask { landscapeOnly ? .landscape : .allButUpsideDown }
 
     var body: some View {
         ZStack {
@@ -48,10 +55,15 @@ struct EmbeddedPlayerView: View {
                     player: model.player,
                     isFilling: model.isFilling,
                     strength: preferences.enhanceStrength,
+                    onReading: { measured = (preferences.enhanceStrength, $0) },
                     onFailure: { model.reportEnhancementFailure($0) }
                 )
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+
+                if showsFrameRate {
+                    frameRateBadge
+                }
             }
 
             Color.clear
@@ -59,7 +71,9 @@ struct EmbeddedPlayerView: View {
                 .ignoresSafeArea()
                 .onTapGesture { model.toggleControls() }
 
-            if model.isBuffering, model.playbackError == nil {
+            // With the controls up the spinner takes the place of the play button;
+            // otherwise it floats over the picture.
+            if model.isBuffering, model.playbackError == nil, !model.areControlsVisible || model.isLocked {
                 ProgressView()
                     .controlSize(.large)
                     .tint(.white)
@@ -73,6 +87,14 @@ struct EmbeddedPlayerView: View {
                 lockButton
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding()
+            }
+
+            if showsSkipPill {
+                skipPill
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 24)
+                    .padding(.bottom, 96)
+                    .transition(.opacity)
             }
 
             if let note = model.enhancementNote {
@@ -105,21 +127,22 @@ struct EmbeddedPlayerView: View {
         .persistentSystemOverlays(.hidden)
         // The Android player is landscape; ask for it rather than forcing it, so
         // a device with rotation locked still plays.
-        .onAppear { Orientation.pin(.landscape) }
+        .onAppear { Orientation.pin(playerOrientations) }
         .onDisappear { Orientation.pin(.all) }
         // The padlock is an orientation lock as well as a control lock, which is
         // what it is in the Android player: once it is on, tilting the phone
         // must not turn the picture.
         .onChange(of: model.isLocked) { _, locked in
-            Orientation.pin(locked ? Orientation.currentMask : .landscape)
+            Orientation.pin(locked ? Orientation.currentMask : playerOrientations)
         }
-        .sheet(isPresented: $isShowingEnhanceExplainer) {
+        .popupSheet(isPresented: $isShowingEnhanceExplainer) {
             VideoEnhanceExplainer {
                 preferences.markEnhanceExplained()
                 model.setEnhancement(true)
             }
         }
         .task {
+            model.memoryKey = releaseTitle
             await model.start(
                 variants: variants,
                 referer: referer,
@@ -129,6 +152,33 @@ struct EmbeddedPlayerView: View {
             )
         }
         .onDisappear { model.stop() }
+    }
+
+    /// «Пропустить заставку» where it is likely to be wanted: around the spot the
+    /// viewer pressed it in an earlier episode of this release, or, the first time,
+    /// early in the episode.
+    private var showsSkipPill: Bool {
+        guard smartSkip, model.playbackError == nil, !model.isBuffering, !model.isLocked else { return false }
+        if let learned = PlaybackMemory.value("skip", release: releaseTitle) {
+            return abs(model.position - learned) < 25
+        }
+        return model.position >= 5 && model.position <= 150
+    }
+
+    private var skipPill: some View {
+        Button {
+            PlaybackMemory.store(model.position, field: "skip", release: releaseTitle)
+            model.seek(by: TimeInterval(preferences.rewindSeconds), isIntroSkip: true)
+        } label: {
+            Label("Пропустить заставку", systemImage: "forward.end.fill")
+                .font(.ax(.subheadline, .medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.black.opacity(0.6), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.35)))
+        }
+        .buttonStyle(.plain)
     }
 
     private func playbackError(_ message: String) -> some View {
@@ -275,7 +325,7 @@ struct EmbeddedPlayerView: View {
                     get: { model.quality },
                     set: { model.setQuality($0) }
                 )) {
-                    ForEach(model.qualities) { quality in
+                    ForEach(VideoQuality.menuOrder(model.qualities)) { quality in
                         Text(quality.title).tag(quality)
                     }
                 }
@@ -285,32 +335,13 @@ struct EmbeddedPlayerView: View {
 
             if VideoEnhanceFilter.isAvailable {
                 Divider()
-                Button {
-                    if model.isEnhanced {
-                        model.setEnhancement(false)
-                    } else if preferences.hasSeenEnhanceExplainer {
-                        model.setEnhancement(true)
-                    } else {
-                        isShowingEnhanceExplainer = true
-                    }
-                } label: {
-                    Label(
-                        "Режим улучшения видео +",
-                        systemImage: model.isEnhanced ? "checkmark.circle.fill" : "wand.and.stars"
-                    )
-                }
-
+                // Two kinds of processing, one at a time. How much is too much is a
+                // matter of taste, settled by switching while watching.
+                enhancementMenu("Anime4K", icon: "sparkles", levels: VideoEnhanceFilter.Strength.presets)
+                enhancementMenu("Режим улучшения видео +", icon: "wand.and.stars",
+                                levels: VideoEnhanceFilter.Strength.sharpeners)
                 if model.isEnhanced {
-                    // How sharp is too sharp is a matter of taste, and the only
-                    // way to settle it is to change it while watching.
-                    Picker("Сила улучшения", selection: Binding(
-                        get: { preferences.enhanceStrength },
-                        set: { preferences.setEnhanceStrength($0) }
-                    )) {
-                        ForEach(VideoEnhanceFilter.Strength.available) { level in
-                            Text(level.title).tag(level)
-                        }
-                    }
+                    Toggle("Показывать FPS", isOn: $showsFrameRate)
                 }
             }
         } label: {
@@ -321,10 +352,64 @@ struct EmbeddedPlayerView: View {
                     .background(.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 3))
                     .foregroundStyle(.black)
                 Text(model.quality.title).font(.ax(.subheadline))
+                if model.isEnhanced, preferences.enhanceStrength.usesNeuralChain {
+                    Text("· A4K").font(.ax(.subheadline, .semibold))
+                }
                 Image(systemName: "chevron.down").font(.ax(.caption))
             }
             .playerHitHeight()
         }
+    }
+
+    /// One kind of processing with its presets and «Выкл».
+    private func enhancementMenu(_ title: String, icon: String,
+                                 levels: [VideoEnhanceFilter.Strength]) -> some View {
+        let offered = levels.filter { VideoEnhanceFilter.Strength.available.contains($0) }
+        let current = model.isEnhanced && offered.contains(preferences.enhanceStrength)
+            ? preferences.enhanceStrength : nil
+        return Menu {
+            Picker(title, selection: Binding<Int>(get: { current?.rawValue ?? -1 }, set: { value in
+                guard let level = VideoEnhanceFilter.Strength(rawValue: value) else {
+                    model.setEnhancement(false)
+                    return
+                }
+                preferences.setEnhanceStrength(level)
+                guard !model.isEnhanced else { return }
+                if preferences.hasSeenEnhanceExplainer {
+                    model.setEnhancement(true)
+                } else {
+                    isShowingEnhanceExplainer = true
+                }
+            })) {
+                Text("Выкл").tag(-1)
+                ForEach(offered) { Text($0.title).tag($0.rawValue) }
+            }
+        } label: {
+            Label(current.map { "\(title): \($0.title)" } ?? title, systemImage: icon)
+        }
+    }
+
+    /// What the processing costs on this device: frames finished a second and the
+    /// GPU time of one. Most anime is 24 frames a second, about 41 ms each.
+    private var frameRateBadge: some View {
+        let preset = preferences.enhanceStrength
+        let name = preset.usesNeuralChain ? "Anime4K \(preset.title)" : "Улучшение: \(preset.title)"
+        var parts = [name]
+        if let measured, measured.preset == preset {
+            parts.append("\(Int(measured.reading.framesPerSecond.rounded())) кадр/с")
+            if let gpu = measured.reading.gpuMilliseconds { parts.append("GPU \(Int(gpu.rounded())) мс") }
+        } else {
+            parts.append("измеряю…")
+        }
+        return Text(parts.joined(separator: " · "))
+            .font(.ax(.caption, .medium)).monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.black.opacity(0.55), in: Capsule())
+            // Below the top bar of the controls.
+            .padding(.top, 60)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
     }
 
     private var lockButton: some View {
@@ -343,10 +428,18 @@ struct EmbeddedPlayerView: View {
             Button { model.seek(by: -10) } label: {
                 Image(systemName: "gobackward.10").font(.ax(fixed: 34)).playerHitArea(64)
             }
-            Button { model.togglePlayback() } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.ax(fixed: 44))
-                    .playerHitArea(72)
+            if model.isBuffering {
+                // Loading: the play/pause button gives way to a spinner.
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+                    .frame(width: 72, height: 72)
+            } else {
+                Button { model.togglePlayback() } label: {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.ax(fixed: 44))
+                        .playerHitArea(72)
+                }
             }
             Button { model.seek(by: 10) } label: {
                 Image(systemName: "goforward.10").font(.ax(fixed: 34)).playerHitArea(64)
@@ -378,7 +471,7 @@ struct EmbeddedPlayerView: View {
 
                 if !model.isLocked {
                     Button {
-                        model.seek(by: TimeInterval(preferences.rewindSeconds))
+                        model.seek(by: TimeInterval(preferences.rewindSeconds), isIntroSkip: true)
                     } label: {
                         Image(systemName: "forward.fill").font(.ax(.title3)).playerHitArea()
                     }
@@ -543,7 +636,9 @@ enum Orientation {
             .compactMap({ $0 as? UIWindowScene })
             .first
         else { return }
-        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        for window in scene.windows {
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
     }
 
@@ -563,7 +658,8 @@ enum Orientation {
     }
 }
 
-/// The app delegate exists only to answer the orientation question.
+/// The app delegate answers the orientation question and takes the notification
+/// delegate, which has to be in place before launching ends.
 ///
 /// A SwiftUI app has no view controller of its own to override, and this is the
 /// one hook the system consults before the window's.
@@ -571,6 +667,16 @@ final class OrientationGate: NSObject, UIApplicationDelegate {
     // Read and written on the main actor only -- UIKit asks on the main thread
     // and `Orientation.pin` is main-actor isolated.
     nonisolated(unsafe) static var mask: UIInterfaceOrientationMask = .all
+
+    private let notificationDelegate = LocalNotificationDelegate()
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+        return true
+    }
 
     func application(
         _ application: UIApplication,

@@ -20,6 +20,9 @@ struct ReleaseListRow: View {
 
     private var posterWidth: CGFloat { 104 }
 
+    /// The «Анонс» word and the «скоро» chip belong to the Главная card rows only.
+    private var showsAnnouncementMark: Bool { style == .card && !showsSeasonAndCategory }
+
     @ViewBuilder
     var body: some View {
         if style == .card {
@@ -36,17 +39,21 @@ struct ReleaseListRow: View {
                           aspectRatio: 2.0 / 3.0)
                 .overlay(alignment: .bottom) {
                     if style == .plain, let status = release.listStatus {
-                        Text(status.title)
-                            .font(.ax(.caption2, .medium))
-                            .foregroundStyle(Theme.listColor(status))
+                        // Android: the list's own colour, see-through, white lowercase text,
+                        // most of the poster wide and reaching a little below its edge.
+                        Text(status.title.lowercased())
+                            .font(.ax(.caption, .semibold))
+                            .foregroundStyle(.white)
                             .lineLimit(1)
-                            .padding(.horizontal, 8)
+                            .minimumScaleFactor(0.8)
+                            .frame(width: posterWidth * 0.88)
                             .padding(.vertical, 3)
-                            .frame(maxWidth: .infinity)
-                            .background(.black.opacity(0.75), in: Capsule())
-                            .padding(6)
+                            .background(Theme.listColor(status).opacity(0.85), in: Capsule())
+                            .offset(y: 9)
                     }
                 }
+                .padding(.bottom, style == .plain && release.listStatus != nil ? 9 : 0)
+
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -72,6 +79,17 @@ struct ReleaseListRow: View {
                 }
 
                 metadata
+                // Home only: an unreleased title reads «Анонс ? эп» and carries a
+                // «скоро» chip, as on Android. The catalogue lists keep their badges.
+                if showsAnnouncementMark, release.isAnnouncement {
+                    Text(ReleaseWording.airDate(release.airedOnDate) ?? "скоро")
+                        .font(.ax(.subheadline))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.top, 4)
+                }
                 if showsDailyDiscussion, let discussion = release.dailyDiscussionText {
                     Text(discussion).font(.ax(.caption)).foregroundStyle(.secondary)
                 }
@@ -88,20 +106,14 @@ struct ReleaseListRow: View {
                 }
 
                 if showsWatchHistory {
+                    // Android: a red tick with «1 серия • озвучка», a teal clock with the time.
                     if let episode = release.continueWatchingText {
-                        Label(episode, systemImage: "checkmark.circle")
-                            .labelStyle(.compact)
-                            .font(.ax(.caption))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                        historyLine(episode.replacingOccurrences(of: " · ", with: " • "),
+                                    icon: "checkmark.circle", tint: Theme.newBadge)
                             .padding(.top, 12)
                     }
                     if let date = Format.dateTime(release.lastViewedDate) {
-                        Label(date, systemImage: "clock")
-                            .labelStyle(.compact)
-                            .font(.ax(.caption))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        historyLine(date, icon: "clock", tint: Color(red: 0.31, green: 0.78, blue: 0.72))
                             .padding(.top, 4)
                     }
                 } else if let description = release.description, !description.isEmpty {
@@ -118,6 +130,13 @@ struct ReleaseListRow: View {
         }
     }
 
+    private func historyLine(_ text: String, icon: String, tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).font(.system(size: 17)).foregroundStyle(tint)
+            Text(text).font(.ax(.subheadline)).foregroundStyle(.secondary).lineLimit(2)
+        }
+    }
+
     /// `154 из ? эп • 2.6★`, the way the Android row reads.
     @ViewBuilder
     private var metadata: some View {
@@ -126,6 +145,9 @@ struct ReleaseListRow: View {
 
         if episodes != nil || rating != nil || (style == .plain && release.isFavorite == true) {
             HStack(spacing: 5) {
+                if showsAnnouncementMark, release.isAnnouncement {
+                    Text("Анонс")
+                }
                 if let episodes {
                     Text(episodes)
                 }

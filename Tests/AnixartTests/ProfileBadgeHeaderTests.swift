@@ -38,10 +38,11 @@ final class ProfileBadgeHeaderTests: XCTestCase {
             badge: owned, isSelected: false, profileID: 42, viewer: viewer, currentViewer: viewer)
         XCTAssertEqual(select, .select)
         XCTAssertEqual(select?.title, "Установить")
-        for ownership in [nil, false] as [Bool?] {
-            XCTAssertNil(ProfileBadgeDetailEntry.collection.primaryAction(
-                badge: try badge(owned: ownership), isSelected: true, profileID: 42, viewer: viewer, currentViewer: viewer))
-        }
+        XCTAssertNil(ProfileBadgeDetailEntry.collection.primaryAction(
+            badge: try badge(owned: false), isSelected: true, profileID: 42, viewer: viewer, currentViewer: viewer))
+        // The lists of the own profile may leave `is_owned` out; only «no» hides the button.
+        XCTAssertEqual(ProfileBadgeDetailEntry.collection.primaryAction(
+            badge: try badge(owned: nil), isSelected: false, profileID: 42, viewer: viewer, currentViewer: viewer), .select)
     }
 
     func testForeignGuestAndStaleViewerDetailsHaveNoPrimaryAccountAction() throws {

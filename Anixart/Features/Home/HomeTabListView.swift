@@ -24,34 +24,31 @@ struct HomeTabListView: View {
     }
 
     var body: some View {
-        SectionScrollContainer {
-            List {
-                SectionStartAnchor()
-                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
-                if let model = currentModel {
-                    PaginatedContent(
-                        paginator: model.paginator,
-                        emptyTitle: "Пока ничего нет",
-                        emptyMessage: "В этой вкладке нет релизов"
-                    ) { release in
-                        // A tap gesture rather than a NavigationLink wrapper: the row has
-                        // its own overflow button, and a Button nested inside a link's
-                        // label does not reliably get its taps.
-                        ReleaseListRow(release: release) { listTarget = release }
-                            .onTapGesture { opened = release }
-                            // The row draws its own card, so the list must not draw a
-                            // background or a separator behind it.
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                    }
+        List {
+            if let model = currentModel {
+                ReleasePaginatedContent(
+                    paginator: model.paginator,
+                    emptyTitle: "Пока ничего нет",
+                    emptyMessage: "В этой вкладке нет релизов",
+                    onOpen: { opened = $0 },
+                    onActions: { listTarget = $0 }
+                ) { release in
+                    // A tap gesture rather than a NavigationLink wrapper: the row has
+                    // its own overflow button, and a Button nested inside a link's
+                    // label does not reliably get its taps.
+                    ReleaseListRow(release: release) { listTarget = release }
+                        .onTapGesture { opened = release }
+                        // The row draws its own card, so the list must not draw a
+                        // background or a separator behind it.
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                 }
             }
         }
-        .environment(\.defaultMinListRowHeight, 1)
         .listStyle(.plain)
-        .refreshable { await currentModel?.paginator.reload() }
-        .sheet(item: $listTarget) { release in
+        .pullToRefresh { await currentModel?.paginator.reload() }
+        .popupSheet(item: $listTarget) { release in
             if let model = currentModel { ReleaseQuickActionsSheet(release: release, viewer: model.viewer, feed: model) }
         }
         .navigationDestination(item: $opened) { release in

@@ -10,28 +10,25 @@ struct FavoriteCollectionsList: View {
     @State private var paginator: Paginator<ReleaseCollection>?
 
     var body: some View {
-        SectionScrollContainer {
-            List {
-                SectionStartAnchor()
-                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
-                if viewer == env.session.viewerKey, let paginator {
-                    PaginatedContent(
-                        paginator: paginator,
-                        emptyTitle: "Нет сохранённых коллекций",
-                        emptyMessage: "Добавляйте коллекции в закладки с их страницы"
-                    ) { collection in
-                        NavigationLink {
-                            CollectionDetailView(collection: collection, viewer: viewer)
-                        } label: {
-                            CollectionRow(collection: collection)
-                        }
+        List {
+            if viewer == env.session.viewerKey, let paginator {
+                PaginatedContent(
+                    paginator: paginator,
+                    emptyTitle: "Нет сохранённых коллекций",
+                    emptyMessage: "Добавляйте коллекции в закладки с их страницы"
+                ) { collection in
+                    NavigationLink {
+                        CollectionDetailView(collection: collection, viewer: viewer)
+                    } label: {
+                        CollectionRow(collection: collection)
                     }
                 }
             }
         }
-        .environment(\.defaultMinListRowHeight, 1)
         .listStyle(.plain)
-        .refreshable { await paginator?.reload() }
+        .navigationTitle("Мои коллекции")
+        .navigationBarTitleDisplayMode(.inline)
+        .pullToRefresh { await paginator?.reload() }
         .task(id: env.session.viewerKey) {
             let viewer = env.session.viewerKey
             self.viewer = viewer
@@ -170,8 +167,8 @@ struct CollectionDetailView: View {
             } label: { Image(systemName: "ellipsis") }
             .disabled(viewer != env.session.viewerKey)
         } }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
-        .refreshable { await paginator?.reload() }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .pullToRefresh { await paginator?.reload() }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }

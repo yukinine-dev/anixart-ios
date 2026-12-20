@@ -74,10 +74,33 @@ extension Release {
     /// The branch order matters. A finished run, or an announcement, shows the total
     /// alone rather than `N из N`; otherwise either side can be unknown and is printed
     /// as `?`. `nil` means the Android app hides the label entirely.
+    /// The release payload carries the airing status as a nested `status` object;
+    /// the flat `status_id` is only present on some endpoints.
+    /// `status_id` is `0` in the full release payload (checked against a live response:
+    /// `status_id: 0`, `status: {id: 2}`), so a zero must not hide the nested status.
+    public var resolvedStatusId: Int? {
+        if let statusId, statusId > 0 { return statusId }
+        return status?.id
+    }
+
+    /// An announcement by id, or by the status name when the id does not line up.
+    public var isAnnouncement: Bool {
+        resolvedStatusId == AiringStatus.announced.rawValue
+            || status?.name?.trimmingCharacters(in: .whitespaces).lowercased() == "анонс"
+    }
+
+    /// «ВЕСНА 2027 ГОД» -- the pill Android shows in place of the play button
+    /// while a title is still an announcement.
+    public var announcementPillText: String {
+        // «Скоро · 9 янв. 2027 г.»; without an exact date just «Скоро».
+        if let date = ReleaseWording.airDate(airedOnDate) { return "Скоро · \(date)" }
+        return "Скоро"
+    }
+
     public var episodeProgressText: String? {
         let released = episodesReleased
         let total = episodesTotal
-        let isAnnouncement = statusId == AiringStatus.announced.rawValue
+        let isAnnouncement = self.isAnnouncement
 
         if (released != nil && released == total) || isAnnouncement {
             guard let total else { return "? эп" }
@@ -304,7 +327,7 @@ extension Release {
         if let category = category?.name, !category.isEmpty { parts.append(category) }
         if let status = status?.name, !status.isEmpty {
             var phrase = status.lowercased()
-            if statusId == AiringStatus.ongoing.rawValue, let weekday = broadcastWeekday {
+            if resolvedStatusId == AiringStatus.ongoing.rawValue, let weekday = broadcastWeekday {
                 phrase += " \(weekday)"
             }
             parts.append(phrase)

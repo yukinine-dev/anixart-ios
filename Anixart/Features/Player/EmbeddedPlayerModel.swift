@@ -23,6 +23,19 @@ struct VideoQuality: Identifiable, Hashable, Sendable {
 
     static let auto = VideoQuality(id: "auto", title: "Авто", peakBitRate: 0)
 
+    /// As the menu lists them: «Авто» first, then from the lowest picture to the
+    /// highest. The list itself keeps the order playback relies on.
+    static func menuOrder(_ qualities: [VideoQuality]) -> [VideoQuality] {
+        func number(_ quality: VideoQuality) -> Double {
+            if quality.id == auto.id { return -1 }
+            // "720p"; a variant without a size is titled by its bitrate instead.
+            return Int(quality.title.prefix(while: \.isNumber)).map { Double($0) } ?? quality.peakBitRate
+        }
+        return qualities.enumerated()
+            .sorted { (number($0.element), $0.offset) < (number($1.element), $1.offset) }
+            .map(\.element)
+    }
+
     /// "1080p" from a variant's presentation size, falling back to its bitrate
     /// when the playlist does not declare one.
     init(variant: AVAssetVariant) {
@@ -108,6 +121,8 @@ final class EmbeddedPlayerModel {
     @ObservationIgnored private var onProgress: ((TimeInterval) -> Void)?
     @ObservationIgnored private var onFinished: (() -> Void)?
     @ObservationIgnored private var hasReportedFinish = false
+    /// The release this plays, for `PlaybackMemory`; nil keeps nothing.
+    @ObservationIgnored var memoryKey: String?
     @ObservationIgnored private var asset: AVURLAsset?
     @ObservationIgnored private var referer: URL?
     @ObservationIgnored private var isStopped = false
@@ -116,6 +131,9 @@ final class EmbeddedPlayerModel {
     @ObservationIgnored private var pendingSeek: CMTime?
     @ObservationIgnored private var isSeekingReplacement = false
     @ObservationIgnored private var resumeAfterSeek = false
+    /// Owns itself for as long as the tap is attached (see `AudioImpactTap`); kept
+    /// here too so a quality change or retry can simply be handed a fresh one.
+    @ObservationIgnored private var audioImpactTap: AudioImpactTap?
 
     private var hasPendingSeek: Bool { pendingSeek != nil }
 
@@ -123,6 +141,23 @@ final class EmbeddedPlayerModel {
 
     var isPictureInPictureSupported: Bool {
         AVPictureInPictureController.isPictureInPictureSupported()
+    }
+
+    /// The variant to open first: the tallest one not above the height chosen in
+    /// Настройки → Воспроизведение → Качество по умолчанию (0 means the tallest).
+    static func initialVariant(from variants: [StreamVariant], memoryKey: String? = nil) -> StreamVariant? {
+        guard variants.count > 1 else { return variants.first }
+        // What the viewer picked last time for this release wins over the default.
+        if let memoryKey, let remembered = PlaybackMemory.value("quality", release: memoryKey),
+           let exact = variants.first(where: { $0.height == Int(remembered) }) {
+            return exact
+        }
+        let preferred = UserDefaults.standard.integer(forKey: PlaybackPreferenceKey.preferredQuality)
+        guard preferred > 0 else { return variants.first }
+        let known = variants.filter { ($0.height ?? 0) > 0 }
+        return known.filter { ($0.height ?? 0) <= preferred }.max { ($0.height ?? 0) < ($1.height ?? 0) }
+            ?? known.min { ($0.height ?? 0) < ($1.height ?? 0) }
+            ?? variants.first
     }
 
     // MARK: - Lifecycle
@@ -134,10 +169,18 @@ final class EmbeddedPlayerModel {
         onProgress: @escaping (TimeInterval) -> Void,
         onFinished: @escaping () -> Void
     ) async {
-        guard !isStopped, asset == nil, let first = variants.first else { return }
+        guard !isStopped, asset == nil else { return }
         self.onProgress = onProgress
         self.onFinished = onFinished
         self.referer = referer
+
+        guard let first = variants.first else {
+            playbackError = "Источник не вернул ссылку на видео. Откройте веб-плеер или выберите другой источник."
+            isBuffering = false
+            areControlsVisible = true
+            return
+        }
+
         if let startAt, startAt.isFinite, startAt > 1 {
             retryPosition = startAt
             position = startAt
@@ -146,7 +189,11 @@ final class EmbeddedPlayerModel {
             resumeAfterSeek = true
         }
 
-        let item = install(first.url)
+        let initial = Self.initialVariant(from: variants, memoryKey: memoryKey) ?? first
+        let item = install(initial.url)
+        if let memoryKey, let saved = PlaybackMemory.value("rate", release: memoryKey), saved > 0 {
+            rate = Float(saved)
+        }
 
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -161,7 +208,7 @@ final class EmbeddedPlayerModel {
             // A source that publishes one playlist per quality decides the menu
             // itself; there is no ladder inside the playlist to read.
             qualities = variants.map(VideoQuality.init(stream:))
-            quality = qualities[0]
+            quality = qualities.first { $0.id == initial.id } ?? qualities[0]
         } else if let asset {
             await loadQualities(from: asset)
         }
@@ -180,13 +227,38 @@ final class EmbeddedPlayerModel {
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
         observe(item)
+        attachContentReactiveTapIfNeeded(to: item, asset: asset)
         return item
+    }
+
+    /// Reacting to the episode's own audio is a separate, explicit setting on
+    /// top of "Плеер" -- someone may want the transport haptics above without
+    /// their phone buzzing on every loud scene. Checked once, when the item is
+    /// installed, not re-checked live while it plays.
+    private func attachContentReactiveTapIfNeeded(to item: AVPlayerItem, asset: AVURLAsset) {
+        audioImpactTap = nil
+        guard AppHaptics.shared.isContentReactiveEnabled() else { return }
+        let sensitivity = AppHaptics.shared.contentSensitivity()
+        Task { [weak self] in
+            guard let tracks = try? await asset.loadTracks(withMediaType: .audio), !tracks.isEmpty else { return }
+            guard let self, !self.isStopped, self.player.currentItem === item else { return }
+            self.audioImpactTap = AudioImpactTap.attach(to: item, tracks: tracks, sensitivity: sensitivity) { strength in
+                Task { @MainActor in
+                    AppHaptics.shared.play(.contentImpact(strength: strength))
+                }
+            }
+        }
     }
 
     func stop() {
         guard !isStopped else { return }
         isStopped = true
         report()
+        // Feeds «Осталось N мин» under the release's resume button.
+        if let memoryKey, duration > 0 {
+            let left = duration - position
+            PlaybackMemory.store(left > 30 ? left : nil, field: "resumeLeft", release: memoryKey)
+        }
         player.pause()
         isPlaying = false
         isBuffering = false
@@ -195,6 +267,7 @@ final class EmbeddedPlayerModel {
         pendingSeek = nil
         isSeekingReplacement = false
         resumeAfterSeek = false
+        audioImpactTap = nil
         detachObservations()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -233,6 +306,7 @@ final class EmbeddedPlayerModel {
         let description = detail.flatMap { $0.isEmpty ? nil : $0 }
             ?? "Источник не удалось воспроизвести. Попробуйте ещё раз или откройте веб-плеер."
         playbackError = description
+        AppHaptics.shared.play(.error)
         Self.log.error("playback failed: \(description, privacy: .public)")
         player.pause()
         isPlaying = false
@@ -332,6 +406,7 @@ final class EmbeddedPlayerModel {
                       self.playbackError == nil else { return }
                 self.isPlaying = false
                 self.finish()
+                PlaybackEvents.shared.reportEnded()
             }
         }
 
@@ -351,6 +426,7 @@ final class EmbeddedPlayerModel {
 
     func togglePlayback() {
         guard !isStopped, playbackError == nil else { return }
+        AppHaptics.shared.play(.playbackToggled)
         isPlaying.toggle()
         if hasPendingSeek {
             resumeAfterSeek = isPlaying
@@ -364,13 +440,14 @@ final class EmbeddedPlayerModel {
         scheduleControlsHide()
     }
 
-    func seek(by offset: TimeInterval) {
+    func seek(by offset: TimeInterval, isIntroSkip: Bool = false) {
         let target = max(0, min(duration > 0 ? duration : .greatestFiniteMagnitude, position + offset))
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         position = target
         retryPosition = target
         scrubPosition = target
         showSeekFeedback(offset >= 0 ? "+\(Int(offset)) с" : "\(Int(offset)) с")
+        AppHaptics.shared.play(isIntroSkip ? .introSkipped : .seekTick)
         scheduleControlsHide()
     }
 
@@ -390,6 +467,7 @@ final class EmbeddedPlayerModel {
 
     func setRate(_ newRate: Float) {
         rate = newRate
+        if let memoryKey { PlaybackMemory.store(Double(newRate), field: "rate", release: memoryKey) }
         applyRate()
         scheduleControlsHide()
     }
@@ -405,6 +483,9 @@ final class EmbeddedPlayerModel {
     func setQuality(_ newQuality: VideoQuality) {
         guard !isStopped, playbackError == nil, newQuality != quality else { return }
         quality = newQuality
+        if let memoryKey, let height = Int(newQuality.title.filter(\.isNumber)), height > 0 {
+            PlaybackMemory.store(Double(height), field: "quality", release: memoryKey)
+        }
 
         guard let url = newQuality.url else {
             player.currentItem?.preferredPeakBitRate = newQuality.peakBitRate
@@ -583,6 +664,7 @@ final class EmbeddedPlayerModel {
     private func finish() {
         guard !hasReportedFinish else { return }
         hasReportedFinish = true
+        AppHaptics.shared.play(.episodeFinished)
         onFinished?()
     }
 }

@@ -8,6 +8,9 @@ struct ReleaseDetailView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.returnToHome) private var returnToHome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appThemePalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DeviceAppearancePreferenceKey.resourceSaving) private var resourceSaving = false
 
     let releaseID: Int
@@ -22,6 +25,11 @@ struct ReleaseDetailView: View {
     @State private var isDescriptionExpanded = false
     @State private var screenshotGallery: ReleaseScreenshotPresentation?
     @State private var report: ProfileReportPresentation?
+    @State private var inlineReply: ReleaseComment?
+    @State private var inlineComposer = ProfileCommentDraft()
+    @State private var inlineThread: ReleaseComment?
+    @State private var inlineVotingIDs = Set<Int>()
+    @State private var inlineCommentError: String?
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
@@ -33,12 +41,14 @@ struct ReleaseDetailView: View {
 
     var body: some View {
         ScrollView {
+          VStack(spacing: 0) {
             ProfileViewerNotice(viewer: viewer)
             if viewer == env.session.viewerKey, let model {
                 if let release = model.release {
                     if let error = model.errorMessage {
                         StatusMessageView(title: "Не удалось обновить данные релиза", message: error,
                                           systemImage: "wifi.exclamationmark", retry: { await model.load() })
+                            .zIndex(1)
                     }
                     content(for: release, model: model)
                         .releaseAccessGate(release: release)
@@ -50,28 +60,45 @@ struct ReleaseDetailView: View {
                         retry: { await model.load() }
                     )
                 } else {
-                    ProgressView().padding(.vertical, 60)
+                    LoadingSpinner().padding(.vertical, 60)
                 }
             }
+          }
+          .pinnedToPageWidth()
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .refreshable { await model?.load() }
-        .sheet(isPresented: $isShowingTitles) {
+        // The blurred poster runs under the bar, as on Android.
+        .toolbarBackground(.hidden, for: .navigationBar)
+        // Keep the bar buttons white however light the poster behind them is; iOS would
+        // otherwise flip them to black over a bright strip of backdrop.
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        // iOS 26 adds a soft translucent strip under the bar buttons once the page
+        // scrolls; Android has nothing there, so switch that edge effect off.
+        .modifier(HideTopScrollEdgeEffect())
+        .pullToRefresh { await model?.load() }
+        .popupSheet(isPresented: $isShowingTitles) {
             if let release = model?.release { ReleaseTitlesView(release: release) }
         }
         .fullScreenCover(item: $screenshotGallery) { presentation in
             ReleaseScreenshotGalleryView(presentation: presentation)
         }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) {
-            if model?.release != nil, viewer == env.session.viewerKey {
-                Button { isShowingCollectionPicker = true } label: {
-                    Label("Выбрать коллекцию", systemImage: "rectangle.stack.badge.plus")
-                }
-                .accessibilityLabel("Выбрать коллекцию")
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .topBarLeading) { backButton }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { backButton }
             }
-        } }
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .topBarTrailing) { menuButton }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) { menuButton }
+            }
+        }
         .task {
             if viewer == nil { viewer = env.session.viewerKey }
             guard let viewer, viewer == env.session.viewerKey else { return }
@@ -106,66 +133,33 @@ struct ReleaseDetailView: View {
         } message: {
             Text(model?.actionError ?? "")
         }
+        .alert("Комментарии", isPresented: Binding(
+            get: { inlineCommentError != nil },
+            set: { if !$0 { inlineCommentError = nil } }
+        )) {
+            Button("Понятно", role: .cancel) { inlineCommentError = nil }
+        } message: {
+            Text(inlineCommentError ?? "")
+        }
     }
 
     @ViewBuilder
     private func content(for release: Release, model: ReleaseDetailViewModel) -> some View {
+        // Three erased groups: one 17-child VStack made a generic type deep enough to
+        // overflow the main-thread stack while the Swift runtime demangled it.
         VStack(alignment: .leading, spacing: 0) {
-            ReleaseDetailHeader(release: release, onTitles: { isShowingTitles = true })
-            statusRow(release, model: model)
-            playBlock(release)
-            factLines(release)
-            genres(release)
-
-            if let description = release.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
-                ReleaseExpandableText(text: description, lineLimit: 5, isExpanded: $isDescriptionExpanded,
-                                      onExpand: { expandDescription(fromKeyboard: $0) })
-                    .padding(.horizontal)
-                    .padding(.top, Theme.Spacing.row)
-            }
-
-            if let banners = release.videoBanners, !banners.isEmpty {
-                sectionRule
-                videoSection(release, banners: banners)
-            }
-
-            sectionRule
-            ratingSection(release, model: model)
-
-            if release.listDistribution.contains(where: { $0.count > 0 }) {
-                sectionRule
-                listsSection(release)
-            }
-
-            if !release.screenshotURLs.isEmpty {
-                sectionRule
-                screenshots(release)
-            }
-
-            if !release.relatedPreviewReleases.isEmpty || release.hasMoreRelatedReleases {
-                sectionRule
-                relatedSection(release, releases: release.relatedPreviewReleases)
-            }
-
-            sectionRule
-            collectionLinks(release)
-
-            if let recommended = release.recommendedReleases, !recommended.isEmpty {
-                sectionRule
-                carousel("Рекомендуем также", releases: recommended)
-            }
-
-            sectionRule
-            commentsSection(release)
+            AnyView(detailTop(release, model: model))
+            AnyView(detailMiddle(release, model: model))
+            AnyView(detailBottom(release, model: model))
         }
         .padding(.bottom, Theme.Spacing.section)
-        .sheet(isPresented: $isShowingListPicker) {
+        .popupSheet(isPresented: $isShowingListPicker) {
             ListPickerSheet(current: release.listStatus) { status in
                 Task { await model.setList(status) }
             }
             .disabled(!model.hasCurrentViewer || model.isPerformingAction)
         }
-        .sheet(isPresented: $isShowingRating) {
+        .popupSheet(isPresented: $isShowingRating) {
             RatingSheet(
                 current: release.validatedYourVote,
                 distribution: release,
@@ -174,53 +168,203 @@ struct ReleaseDetailView: View {
             )
             .disabled(!model.hasCurrentViewer || model.isPerformingAction)
         }
-        .sheet(isPresented: $isShowingCollectionPicker) {
+        .popupSheet(isPresented: $isShowingCollectionPicker) {
             AddToCollectionSheet(releaseID: release.id, viewer: viewer)
         }
-        .sheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .popupSheet(item: $inlineReply) { comment in
+            CommentsView(
+                releaseID: release.id,
+                releaseTitle: release.displayTitle,
+                viewer: viewer,
+                initialReplyTo: comment
+            )
+        }
     }
 
-    private var sectionRule: some View {
-        Divider()
-            .padding(.horizontal)
-            .padding(.vertical, Theme.Spacing.section * 0.75)
+    @ViewBuilder
+    private func detailTop(_ release: Release, model: ReleaseDetailViewModel) -> some View {
+            ReleaseDetailHeader(release: release, onTitles: { isShowingTitles = true }, onPoster: {
+                guard let viewer, viewer == env.session.viewerKey, let url = release.posterURL else { return }
+                screenshotGallery = ReleaseScreenshotPresentation(urls: [url], initialIndex: 0, viewer: viewer, title: "Постер")
+            // Under a failed refresh the backdrop must not reach up over the message.
+            }, extendsBackdrop: model.errorMessage == nil)
+            statsRow(release)
+            playBlock(release)
+            actionTiles(release, model: model)
+            noteBlock(release)
+
+            if let description = release.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
+                ReleaseExpandableText(text: description.replacingOccurrences(
+                    of: "\\n([ \\t\\r\\u00A0\\u200B]*\\n){2,}", with: "\n\n", options: .regularExpression)
+                    .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200B}"))),
+                                      lineLimit: 3, isExpanded: $isDescriptionExpanded,
+                                      onExpand: { expandDescription(fromKeyboard: $0) })
+                    .padding(.horizontal)
+                    .padding(.top, Theme.Spacing.section)
+            }
+            genres(release)
     }
 
-    // MARK: - Status / bookmark / comments
+    @ViewBuilder
+    private func detailMiddle(_ release: Release, model: ReleaseDetailViewModel) -> some View {
+            if !release.screenshotURLs.isEmpty {
+                sectionRule
+                screenshots(release)
+            }
 
-    private func statusRow(_ release: Release, model: ReleaseDetailViewModel) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                isShowingListPicker = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.down").font(.ax(.caption))
-                    Text(release.listStatus?.title ?? "Не смотрю")
-                        .font(.ax(.subheadline))
-                        .lineLimit(1)
+            if let banners = release.videoBanners, !banners.isEmpty {
+                sectionRule
+                videoSection(release, banners: banners)
+            }
+
+            if !release.relatedPreviewReleases.isEmpty || release.hasMoreRelatedReleases {
+                sectionRule
+                relatedSection(release, releases: release.relatedPreviewReleases)
+            }
+    }
+
+    @ViewBuilder
+    private func detailBottom(_ release: Release, model: ReleaseDetailViewModel) -> some View {
+            AnyView(ratingsAndLists(release, model: model))
+
+            factLines(release)
+
+            Color.clear.frame(height: 20)
+
+            badgesCard(release)
+
+            collectionLinks(release)
+                .padding(.top, 4)
+
+            if let recommended = release.recommendedReleases, !recommended.isEmpty {
+                recommendedCarousel(releases: recommended)
+                    .padding(.vertical, 16)
+                    .padding(.top, Theme.Spacing.section)
+            }
+
+            commentsSection(release, model: model)
+                .padding(.top, Theme.Spacing.section)
+    }
+
+    @ViewBuilder
+    private func ratingsAndLists(_ release: Release, model: ReleaseDetailViewModel) -> some View {
+            // Android hides the whole rating block for an announced (unreleased) title.
+            if !release.isAnnouncement {
+                sectionRule
+                SectionHeader(title: "Оценки и списки").padding(.bottom, Theme.Spacing.row)
+                ratingSection(release, model: model)
+            }
+
+            if release.listDistribution.contains(where: { $0.count > 0 }) {
+                if release.isAnnouncement {
+                    sectionRule
+                    SectionHeader(title: "Списки").padding(.bottom, Theme.Spacing.row)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
-                .foregroundStyle(release.listStatus.map { Theme.listColor($0) } ?? .primary)
+                listsSection(release).padding(.top, 4)
+            }
+    }
+
+    /// Beta 3 drops the hairlines between sections: space alone separates them.
+    private var sectionRule: some View {
+        Color.clear.frame(height: Theme.Spacing.section)
+    }
+
+    /// Three columns under the title: rating, episodes and season, split by hairlines.
+    @ViewBuilder
+    private func statsRow(_ release: Release) -> some View {
+        let columns = statColumns(for: release)
+        if !columns.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
+                    VStack(spacing: 4) {
+                        Text(column.value).font(.ax(.title3, .semibold)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Text(column.caption).font(.ax(.footnote)).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                    if index < columns.count - 1 {
+                        Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 44)
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, Theme.Spacing.section)
+        }
+    }
+
+    private func statColumns(for release: Release) -> [(value: String, caption: String)] {
+        var columns: [(value: String, caption: String)] = []
+        if !release.isAnnouncement, let rating = release.ratingText {
+            columns.append((rating.replacingOccurrences(of: ".", with: ",") + " ★",
+                            Format.count(release.voteCount) + " оценок"))
+        }
+        let released = release.episodesReleased
+        let total = release.episodesTotal
+        if released != nil || total != nil {
+            let value: String
+            if let released, let total, released != total { value = "\(released) из \(total)" }
+            else if let total { value = "\(total)" }
+            else if let released { value = "\(released)" }
+            else { value = "?" }
+            let minutes = (release.duration ?? 0) > 0 ? " по \(release.duration ?? 0) мин" : ""
+            columns.append((value, "эп.\(minutes)"))
+        }
+        if let season = release.seasonAndYear {
+            let caption = [release.categoryBadgeText, release.statusBadgeText]
+                .compactMap { $0?.lowercased() }.joined(separator: " · ")
+            columns.append((Self.capitalizingFirst(season), caption))
+        }
+        return columns
+    }
+
+    /// «осень 2026» -> «Осень 2026».
+    private static func capitalizingFirst(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    // MARK: - Action tiles
+
+    /// «В список», bookmarks, comments and «В коллекцию» as four equal tiles.
+    private func actionTiles(_ release: Release, model: ReleaseDetailViewModel) -> some View {
+        let isFavorite = release.isFavorite ?? false
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            Button { isShowingListPicker = true } label: {
+                tileLabel(icon: release.listStatus == nil ? "plus" : "checkmark",
+                          title: release.listStatus?.title ?? "В список",
+                          color: release.listStatus.map { Theme.listColor($0) })
             }
             .buttonStyle(.plain)
             .disabled(model.isPerformingAction)
 
-            Button {
-                Task { await model.toggleFavorite() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: (release.isFavorite ?? false) ? "bookmark.fill" : "bookmark")
-                        .font(.ax(.subheadline))
-                    Text(Format.count(release.favoriteCount))
-                        .font(.ax(.subheadline))
+            Button { Task { await model.toggleFavorite() } } label: {
+                VStack(spacing: 8) {
+                    BookmarkIcon(isFilled: isFavorite)
+                        .frame(width: 22, height: 24).frame(height: 28)
+                        // A quick squash, a pop past full size, then a bouncy settle.
+                        .keyframeAnimator(initialValue: 1.0, trigger: isFavorite) { view, scale in
+                            view.scaleEffect(scale)
+                        } keyframes: { _ in
+                            SpringKeyframe(0.7, duration: 0.1)
+                            SpringKeyframe(1.5, duration: 0.2, spring: .snappy)
+                            SpringKeyframe(1.0, spring: .bouncy)
+                        }
+                    Text(Format.exact(release.favoriteCount))
+                        .font(.ax(.subheadline, .semibold))
                         .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
-                .foregroundStyle((release.isFavorite ?? false) ? Theme.accent : .primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 88)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .foregroundStyle(isFavorite ? Theme.favoriteYellow : .primary)
+                .background(isFavorite ? Theme.favoriteTile : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .animation(.easeOut(duration: 0.25), value: isFavorite)
+                .animation(.default, value: release.favoriteCount)
             }
             .buttonStyle(.plain)
             .disabled(model.isPerformingAction)
@@ -228,28 +372,48 @@ struct ReleaseDetailView: View {
             NavigationLink {
                 CommentsView(releaseID: release.id, releaseTitle: release.displayTitle, viewer: viewer)
             } label: {
-                Image(systemName: "text.bubble")
-                    .font(.ax(.subheadline))
-                    .frame(width: 24, height: 24)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
-                    .foregroundStyle(.primary)
+                tileLabel(icon: "bubble.left.and.text.bubble.right", title: Format.exact(release.commentCount), color: nil)
             }
             .buttonStyle(.plain)
 
-            Spacer(minLength: 0)
+            Button { isShowingCollectionPicker = true } label: {
+                tileLabel(icon: "CollectionAdd", isAsset: true, title: "В коллекцию", color: nil)
+            }
+            .buttonStyle(.plain)
+            .disabled(viewer != env.session.viewerKey)
         }
         .padding(.horizontal)
         .padding(.top, Theme.Spacing.row)
+    }
+
+    private func tileLabel(icon: String, isAsset: Bool = false, title: String, color: Color?) -> some View {
+        VStack(spacing: 8) {
+            Group {
+                if isAsset { Image(icon).resizable().scaledToFit().frame(width: 28, height: 28) }
+                else { Image(systemName: icon).font(.ax(.title3)) }
+            }
+            .frame(height: 28)
+            Text(title).font(.ax(.footnote, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                .padding(.horizontal, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 88)
+        // A chosen list tints its whole tile, as on Android.
+        .background(color.map { $0.opacity(0.18) } ?? Color.primary.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .foregroundStyle(color ?? .primary)
     }
 
     // MARK: - Play
 
     @ViewBuilder
     private func playBlock(_ release: Release) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
+        // The panel under the play button names the newest episode. The server's note
+        // (a break, an announcement) has its own card below the action tiles.
+        let update = release.isDeleted == true ? nil : Self.episodeUpdate(release)
+        let caption: String? = (release.isDeleted == true || update != nil) ? nil : release.continueWatchingText
+        return VStack(spacing: 0) {
+            VStack(spacing: 0) {
                 if release.isDeleted == true {
                     Label("Релиз удалён", systemImage: "exclamationmark.triangle")
                         .font(.ax(.headline))
@@ -257,30 +421,111 @@ struct ReleaseDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
                         .background(Color.primary.opacity(0.07), in: Capsule())
+                } else if release.isAnnouncement {
+                    // Android swaps the play button for an inert grey pill with a clock.
+                    Label(release.announcementPillText, systemImage: "clock")
+                        .font(.ax(.headline, .semibold))
+                        .foregroundStyle(palette.text.color.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                        .background(Color.primary.opacity(0.1), in: Capsule())
                 } else {
                     ReleasePlaybackButton(release: release, viewer: viewer)
+                        .zIndex(1)
                 }
-                releaseMenu(release)
-            }
-
-            if release.isDeleted != true {
-                if let added = release.lastEpisodeAddedLine {
-                    Text(added)
-                        .font(.ax(.caption))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 24)
-                } else if let continueText = release.continueWatchingText {
-                    Text(continueText)
-                        .font(.ax(.caption))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, 24)
+                // Android tucks the caption into a dark panel under the button.
+                if let caption {
+                    Text(caption)
+                        .font(.ax(.subheadline))
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 34)
+                        .padding(.bottom, 14)
+                        .background(Color.primary.opacity(0.08),
+                                    in: UnevenRoundedRectangle(bottomLeadingRadius: 28, bottomTrailingRadius: 28, style: .continuous))
+                        .padding(.top, -24)
+                } else if let update {
+                    HStack(spacing: 8) {
+                        if update.isNew {
+                            Text("Новая")
+                                .font(.ax(.caption, .semibold))
+                                .foregroundStyle(palette.background.color)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(palette.text.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        Text(update.text).font(.ax(.footnote)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(.primary.opacity(0.8))
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 30)
+                    .padding(.bottom, 8)
+                    .background(Color.primary.opacity(0.08),
+                                in: UnevenRoundedRectangle(bottomLeadingRadius: 28, bottomTrailingRadius: 28, style: .continuous))
+                    .padding(.top, -24)
                 }
             }
         }
         .padding(.horizontal)
-        .padding(.top, Theme.Spacing.row + 4)
+        .padding(.top, Theme.Spacing.section)
+    }
+
+    /// «8 серия · AnimeVost (Kodik)». The «Новая» chip is shown for updates up to a week old;
+    /// that cutoff is a guess from one Android screenshot, the real rule is not in the decompile.
+    private static func episodeUpdate(_ release: Release) -> (text: String, isNew: Bool)? {
+        guard let update = release.episodeLastUpdate,
+              let episode = update.lastEpisodeUpdateName, !episode.isEmpty else { return nil }
+        var text = episode
+        if let type = update.lastEpisodeTypeUpdateName, !type.isEmpty {
+            text += " · " + type
+            if let source = update.lastEpisodeSourceUpdateName, !source.isEmpty { text += " (\(source))" }
+        }
+        let isNew = (update.lastEpisodeUpdateDate).map { Date().timeIntervalSince1970 - TimeInterval($0) < 7 * 86_400 } ?? false
+        return (text, isNew)
+    }
+
+    /// The server-supplied note («Премьера в апреле…»), in its own panel. It comes
+    /// with per-theme colors; the plain surface is the fallback when they are absent.
+    @ViewBuilder
+    private func noteBlock(_ release: Release) -> some View {
+        if let note = release.note?
+            .replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
+            // Licensing and similar notices arrive as small HTML (<b>…</b>): keep the words only.
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            let isDark = colorScheme == .dark
+            let background = Self.noteColor(isDark ? release.noteBackgroundColorDark : release.noteBackgroundColorLight)
+            let foreground = Self.noteColor(isDark ? release.noteTextColorDark : release.noteTextColorLight)
+            Text(note)
+                .font(.ax(.body))
+                .foregroundStyle(foreground ?? .primary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(background ?? Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal)
+                .padding(.top, Theme.Spacing.row)
+        }
+    }
+
+    /// "#RRGGBB" or Android-style "#AARRGGBB".
+    private static func noteColor(_ hex: String?) -> Color? {
+        guard var text = hex?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard let value = UInt32(text, radix: 16) else { return nil }
+        switch text.count {
+        case 6:
+            return Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+        case 8:
+            return Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
+                         blue: Double(value & 0xFF) / 255, opacity: Double((value >> 24) & 0xFF) / 255)
+        default: return nil
+        }
     }
 
     private func releaseMenu(_ release: Release) -> some View {
@@ -289,75 +534,98 @@ struct ReleaseDetailView: View {
             Button { UIPasteboard.general.url = release.shareURL } label: { Label("Скопировать ссылку", systemImage: "link") }
             Button { returnToHome?.callAsFunction() } label: { Label("На главный экран", systemImage: "house") }
                 .disabled(returnToHome == nil)
-            Button {
+            Button(role: .destructive) {
                 guard viewer == env.session.viewerKey else { return }
                 guard let account = viewer?.account else { env.session.isPresentingAuth = true; return }
                 report = ProfileReportPresentation(kind: .release, entityID: release.id, title: release.displayTitle, account: account)
-            } label: { Label("Пожаловаться", systemImage: "flag") }
+            } label: { ReportMenuLabel() }
         } label: {
-            Image(systemName: "ellipsis").rotationEffect(.degrees(90))
-                .font(.ax(.title3)).frame(width: 44, height: 48)
-                .contentShape(Rectangle())
+            barButtonLabel("ellipsis").rotationEffect(.degrees(90))
         }
+        .menuOrder(.fixed)
         .foregroundStyle(.primary)
         .accessibilityLabel("Действия с релизом")
         .disabled(viewer != env.session.viewerKey)
     }
 
-    // MARK: - Fact lines
+    // MARK: - Details
 
+    /// «Подробности»: one rounded card per fact, label left and value right.
     @ViewBuilder
     private func factLines(_ release: Release) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let line = release.countryAndSeasonLine {
-                factLine("globe", line, flag: release.countryFlag)
-            }
-            if let line = release.episodesAndDurationLine {
-                factLine("play.rectangle", line)
-            }
-            if let line = release.broadcastLine {
-                factLine("calendar", line)
-            }
-            if let source = release.sourceMaterialName {
-                if let destination = release.sourceMaterialSearch, let viewer {
-                    NavigationLink { SourceMaterialSearchView(source: destination, viewer: viewer) } label: {
-                        factLine("target", "Первоисточник \(source)", underlined: source)
+        VStack(alignment: .leading, spacing: Theme.Spacing.row) {
+            SectionHeader(title: "Подробности")
+            VStack(spacing: 4) {
+                if let country = release.country, !country.isEmpty {
+                    detailRow("Страна") {
+                        HStack(spacing: 8) {
+                            if let flag = release.countryFlag { Text(flag) }
+                            Text(country)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Первоисточник: \(source)")
-                } else {
-                    factLine("target", "Первоисточник \(source)", underlined: source)
-                        .accessibilityHint("Ссылка недоступна")
+                }
+                if let season = release.seasonAndYear {
+                    detailRow("Сезон") { Text(season) }
+                }
+                if let line = release.episodesAndDurationLine {
+                    detailRow("Эпизоды") { Text(line) }
+                }
+                if let line = release.broadcastLine {
+                    detailRow("Выход") { Text(line) }
+                }
+                ForEach(Self.detailCredits(for: release), id: \.value) { credit in
+                    detailRow(credit.rowTitle) {
+                        if let viewer {
+                            NavigationLink {
+                                SourceMaterialSearchView(query: credit.value, scope: credit.scope,
+                                                         title: "\(credit.title): \(credit.value)", viewer: viewer)
+                            } label: {
+                                Text(credit.value).dashedUnderline()
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Text(credit.value)
+                        }
+                    }
+                }
+                if let source = release.sourceMaterialName {
+                    detailRow("Первоисточник") {
+                        if let viewer {
+                            NavigationLink { SourceMaterialSearchView(query: source, scope: .sourceMaterial, title: source, viewer: viewer) } label: {
+                                Text(source).dashedUnderline()
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Первоисточник: \(source)")
+                        } else {
+                            Text(source)
+                        }
+                    }
                 }
             }
-            ReleaseCreditsLine(release: release, viewer: viewer)
+            .padding(.horizontal)
         }
-        .padding(.horizontal)
         .padding(.top, Theme.Spacing.section)
     }
 
-    private func factLine(_ systemImage: String, _ text: String, underlined: String? = nil, flag: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let flag { Text(flag).accessibilityHidden(true) }
-                else { Image(systemName: systemImage).foregroundStyle(.secondary).accessibilityHidden(true) }
-            }
-                .font(.ax(.title3))
-                .frame(width: 26, alignment: .leading)
-            Text(attributed(text, underlining: underlined))
-                .font(.ax(.subheadline))
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+    private func detailRow<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title).font(.ax(.body)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            value().font(.ax(.body)).multilineTextAlignment(.trailing)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    /// Underlines one run inside a line, the way the Android page marks a link.
-    private func attributed(_ text: String, underlining: String?) -> AttributedString {
-        var string = AttributedString(text)
-        if let underlining, let range = string.range(of: underlining) {
-            string[range].underlineStyle = .single
+    /// Studio, director and original author, in the order the beta lists them.
+    private static func detailCredits(for release: Release) -> [(rowTitle: String, title: String, value: String, scope: SearchScope)] {
+        let entries = ReleaseCredit.entries(for: release)
+        let order: [(SearchScope, String)] = [(.studio, "Студия"), (.director, "Режиссёр"), (.author, "Автор оригинала")]
+        return order.compactMap { scope, rowTitle in
+            entries.first { $0.scope == scope }.map { (rowTitle, $0.title, $0.value, $0.scope) }
         }
-        return string
     }
 
     // MARK: - Genres and description
@@ -366,20 +634,25 @@ struct ReleaseDetailView: View {
     private func genres(_ release: Release) -> some View {
         let list = release.genreList
         if !list.isEmpty {
-            FlowRow(spacing: 4) {
-                ForEach(Array(list.enumerated()), id: \.offset) { index, genre in
+            // Beta 3 shows genres as outlined chips.
+            FlowRow(spacing: 8) {
+                ForEach(Array(list.enumerated()), id: \.offset) { _, genre in
                     NavigationLink {
                         GenreReleasesView(genres: [genre], viewer: viewer)
                     } label: {
-                        Text(genre + (index < list.count - 1 ? "," : ""))
-                            .underline().font(.ax(.subheadline)).foregroundStyle(.primary)
+                        Text(genre)
+                            .font(.ax(.body))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1.5))
                     }
                     .buttonStyle(.plain)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
-            .padding(.top, Theme.Spacing.section)
+            .padding(.top, Theme.Spacing.row)
         }
     }
 
@@ -391,19 +664,34 @@ struct ReleaseDetailView: View {
     // MARK: - Video
 
     private func videoSection(_ release: Release, banners: [ReleaseVideoBanner]) -> some View {
+        // «Видео» with «Показать все», and the categories (trailers, previews, openings,
+        // endings) as a two-column grid of picture tiles.
         VStack(alignment: .leading, spacing: Theme.Spacing.row) {
-            SectionHeader(title: "Видео") {
-                NavigationLink("Показать все") { ReleaseVideosView(release: release, viewer: viewer) }
-                    .font(.ax(.subheadline))
+            HStack {
+                Text("Видео").font(.ax(.title2, .bold))
+                Spacer()
+                NavigationLink {
+                    ReleaseVideosView(release: release, viewer: viewer)
+                } label: {
+                    Text("Показать все").font(.ax(.body, .semibold))
+                }
+                .buttonStyle(.plain)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.row) {
-                    ForEach(Array(banners.enumerated()), id: \.offset) { _, banner in
-                        videoBanner(banner, release: release)
+            .padding(.horizontal)
+
+            // With an odd number of categories the first one (the trailer) takes the whole
+            // row and the rest pair up beneath it, as on Android.
+            let leading = banners.count % 2 == 1 ? 1 : 0
+            VStack(spacing: 10) {
+                if leading == 1 { videoBanner(banners[0], release: release) }
+                ForEach(Array(stride(from: leading, to: banners.count, by: 2)), id: \.self) { index in
+                    HStack(spacing: 10) {
+                        videoBanner(banners[index], release: release)
+                        if index + 1 < banners.count { videoBanner(banners[index + 1], release: release) }
                     }
                 }
-                .padding(.horizontal)
             }
+            .padding(.horizontal)
         }
     }
 
@@ -423,28 +711,52 @@ struct ReleaseDetailView: View {
     }
 
     private func videoBannerContent(_ banner: ReleaseVideoBanner) -> some View {
-        ZStack {
-            CachedAsyncImage(url: AnixartURL.image(banner.image), maxPixelSize: 520) { image in
-                image.resizable().scaledToFill()
-            } placeholder: { Rectangle().fill(.quaternary) }
-            .overlay(.black.opacity(0.35))
-            Text(banner.name ?? "Видео").font(.ax(.title2, .medium)).foregroundStyle(.white)
-        }
-        .frame(width: 260, height: 146)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        Color.clear
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .overlay {
+                CachedAsyncImage(url: AnixartURL.image(banner.image), maxPixelSize: 900) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: { Rectangle().fill(.quaternary) }
+                // A shade only along the bottom, where the label sits, so the picture
+                // itself stays bright as on Android.
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 70)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if banner.isNew == true {
+                    Text("Новое")
+                        .font(.ax(.subheadline, .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Color(red: 0.78, green: 0.31, blue: 0.27), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(10)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 8) {
+                    Image(systemName: "play.fill").font(.ax(.subheadline))
+                    Text(banner.name ?? "Видео").font(.ax(.title3, .semibold)).lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .padding(14)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5))
+            // Clipping hides the overflow of the filled picture but does not stop it from
+            // taking taps; the hit area is the frame itself.
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     // MARK: - Rating
 
     private func ratingSection(_ release: Release, model: ReleaseDetailViewModel) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.row) {
-            SectionHeader(title: "Рейтинг")
-
+        // Beta 3 groups «Оценки и списки» as stacked rounded cards under one heading.
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: Theme.Spacing.section) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(release.ratingDetailText ?? "—")
-                        .font(.ax(fixed: 54, .bold))
-                        .monospacedDigit()
+                    ratingNumber(release)
                     Text(Plural.votes(release.voteCount ?? 0))
                         .font(.ax(.caption))
                         .foregroundStyle(.secondary)
@@ -452,10 +764,11 @@ struct ReleaseDetailView: View {
 
                 VoteHistogram(distribution: release.voteDistribution)
             }
-            .padding(.horizontal)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
 
             StarRatingRow(
-                avatarURL: env.session.profile?.avatarURL,
                 current: release.validatedYourVote ?? 0,
                 onVote: { score in
                     guard let vote = ReleaseVote(rawValue: score) else { return }
@@ -464,43 +777,111 @@ struct ReleaseDetailView: View {
                 onRemove: { Task { await model.removeVote() } }
             )
             .disabled(model.isPerformingAction)
-            .padding(.horizontal)
-            .padding(.top, 4)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .padding(.horizontal)
+    }
+
+    /// «4.56»: the last digit is drawn smaller, as the Android page does.
+    @ViewBuilder
+    private func ratingNumber(_ release: Release) -> some View {
+        if let text = release.ratingDetailText, text.count >= 3 {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(verbatim: String(text.dropLast())).font(.ax(fixed: 56, .bold))
+                Text(verbatim: String(text.suffix(1))).font(.ax(fixed: 42, .bold))
+            }
+            .monospacedDigit()
+        } else {
+            Text(release.ratingDetailText ?? "—").font(.ax(fixed: 54, .bold)).monospacedDigit()
         }
     }
 
     // MARK: - Lists
 
     private func listsSection(_ release: Release) -> some View {
-        let distribution = release.listDistribution
+        // An airing release has no «Просмотрено» on Android (assumed from two ongoing titles: its count
+        // exists on the server but is not drawn), so it is dropped from the bar and the legend.
+        let isAiring = release.resolvedStatusId == AiringStatus.ongoing.rawValue
+        // An announcement has nothing to watch yet, so Android leaves out both
+        // «Смотрю» and «Просмотрено» there.
+        let hidden: Set<ProfileListStatus> = release.isAnnouncement ? [.watching, .completed] : (isAiring ? [.completed] : [])
+        let distribution = release.listDistribution.filter { !hidden.contains($0.status) }
         let total = max(1, distribution.reduce(0) { $0 + $1.count })
         return VStack(alignment: .leading, spacing: Theme.Spacing.row) {
-            SectionHeader(title: "В списках у людей")
+            HStack {
+                Text("В списках у людей").font(.ax(.title3, .semibold))
+                Spacer()
+                Text(ReleaseWording.listCount(distribution.reduce(0) { $0 + $1.count })).font(.ax(.title3)).foregroundStyle(.secondary)
+            }
 
             GeometryReader { geometry in
+                // Lists under 1% are not drawn (they stay in the legend), as on Android.
+                let slices = distribution.filter { $0.count * 100 >= total }
+                let widths = Self.segmentWidths(counts: slices.map(\.count), available: geometry.size.width, gap: 2, minWidth: 0)
                 HStack(spacing: 2) {
-                    ForEach(distribution, id: \.status) { slice in
-                        Theme.listColor(slice.status)
-                            .frame(width: max(0, geometry.size.width * CGFloat(slice.count) / CGFloat(total)))
+                    ForEach(Array(slices.enumerated()), id: \.offset) { index, slice in
+                        Rectangle()
+                            .fill(Theme.listColor(slice.status))
+                            .frame(width: widths[index])
                     }
                 }
                 .clipShape(Capsule())
             }
-            .frame(height: 10)
-            .padding(.horizontal)
+            .frame(height: 14)
 
-            FlowRow(spacing: 14) {
-                ForEach(distribution, id: \.status) { slice in
-                    HStack(spacing: 6) {
-                        Circle().fill(Theme.listColor(slice.status)).frame(width: 9, height: 9)
-                        Text(slice.status.title).font(.ax(.caption))
-                        Text(Format.count(slice.count))
-                            .font(.ax(.caption, .medium))
-                            .monospacedDigit()
+            // Android lays the legend out in two columns: watching, planned and
+            // completed on the left; on hold and dropped on the right.
+            let counts = distribution.reduce(into: [ProfileListStatus: Int]()) { $0[$1.status] = $1.count }
+            Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 9) {
+                // Read left to right, line by line: watching, planned, completed, on
+                // hold, dropped, with no gap where a list is left out.
+                let shown = distribution.map(\.status).filter { (counts[$0] ?? 0) > 0 }
+                ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { index in
+                    GridRow {
+                        legendItem(shown[index], counts)
+                        if index + 1 < shown.count { legendItem(shown[index + 1], counts) }
+                        else { Color.clear.frame(width: 1, height: 1) }
                     }
                 }
             }
-            .padding(.horizontal)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal)
+    }
+
+    /// Proportional segment widths with a floor: segments under `minWidth` are raised to it
+    /// and the others give up the difference, so the bar still fills `available` exactly.
+    static func segmentWidths(counts: [Int], available: CGFloat, gap: CGFloat, minWidth: CGFloat) -> [CGFloat] {
+        guard !counts.isEmpty else { return [] }
+        let usable = max(0, available - gap * CGFloat(counts.count - 1))
+        let total = CGFloat(max(1, counts.reduce(0, +)))
+        var widths = counts.map { usable * CGFloat($0) / total }
+        let floored = widths.indices.filter { widths[$0] < minWidth }
+        guard !floored.isEmpty, floored.count < widths.count else { return widths }
+        let deficit = floored.reduce(CGFloat(0)) { $0 + (minWidth - widths[$1]) }
+        let donorTotal = widths.indices.filter { !floored.contains($0) }.reduce(CGFloat(0)) { $0 + widths[$1] }
+        for index in widths.indices {
+            if floored.contains(index) { widths[index] = minWidth }
+            else if donorTotal > 0 { widths[index] -= deficit * widths[index] / donorTotal }
+        }
+        return widths.map { max(0, $0) }
+    }
+
+    @ViewBuilder
+    private func legendItem(_ status: ProfileListStatus, _ counts: [ProfileListStatus: Int]) -> some View {
+        if let count = counts[status], count > 0 {
+            HStack(spacing: 8) {
+                Circle().fill(Theme.listColor(status)).frame(width: 13, height: 13)
+                Text(status.title).font(.ax(fixed: 14.5)).foregroundStyle(.secondary).lineLimit(1)
+                Text(ReleaseWording.listCount(count)).font(.ax(fixed: 14.5, .semibold)).monospacedDigit().lineLimit(1)
+            }
+        } else {
+            Color.clear.frame(width: 1, height: 1)
         }
     }
 
@@ -509,7 +890,8 @@ struct ReleaseDetailView: View {
     private func screenshots(_ release: Release) -> some View {
         let urls = release.screenshotURLs
         return VStack(alignment: .leading, spacing: Theme.Spacing.row) {
-            SectionHeader(title: "Кадры")
+            countHeader("Кадры", count: urls.count)
+            // Wide cards that snap one at a time, with the next one peeking in.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
@@ -517,89 +899,173 @@ struct ReleaseDetailView: View {
                             guard let viewer, viewer == env.session.viewerKey else { return }
                             screenshotGallery = ReleaseScreenshotPresentation(urls: urls, initialIndex: index, viewer: viewer)
                         } label: {
-                            CachedAsyncImage(url: url, maxPixelSize: 520) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: {
-                                Rectangle().fill(.quaternary)
-                            }
-                            .frame(width: 240, height: 135)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Color.clear
+                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                                .overlay {
+                                    CachedAsyncImage(url: url, maxPixelSize: 640) { image in
+                                        image.resizable().scaledToFill()
+                                    } placeholder: {
+                                        Rectangle().fill(.quaternary)
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .containerRelativeFrame(.horizontal) { width, _ in width * 0.63 }
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Открыть кадр \(index + 1) из \(urls.count)")
                     }
                 }
-                .padding(.horizontal)
+                .scrollTargetLayout()
+                .limitedRowOverscroll()
             }
+            .scrollTargetBehavior(.viewAligned)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
         }
     }
 
+    /// «Франшиза N»: the first parts on a timeline inside one rounded card, with a
+    /// «Все N частей» row when the franchise is longer.
     private func relatedSection(_ release: Release, releases: [Release]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.row) {
-            SectionHeader(title: "Связанные релизы") {
-                if release.hasMoreRelatedReleases, let related = release.related {
-                    NavigationLink("Показать все") {
-                        RelatedReleasesView(related: related, viewer: viewer, context: .release(release.id))
+        let total = [release.relatedCount, release.related?.releaseCount].compactMap { $0 }.max() ?? releases.count
+        return VStack(alignment: .leading, spacing: Theme.Spacing.row) {
+            countHeader("Франшиза", count: total)
+            VStack(spacing: 0) {
+                // Each card carries its own piece of the rail, as Android's TimelineRailView does:
+                // a line above unless it is the first, a line below unless it is the last, and
+                // a larger marker for the release that is open.
+                ForEach(Array(releases.enumerated()), id: \.element.id) { index, item in
+                    HStack(spacing: 8) {
+                        TimelineRail(hasTop: index > 0,
+                                     hasBottom: index < releases.count - 1 || release.hasMoreRelatedReleases,
+                                     isCurrent: item.id == release.id)
+                        if item.id == release.id {
+                            // Not a disabled link: that would dim the open release to grey.
+                            RelatedReleaseRow(release: item, isCurrent: true).padding(.vertical, 12)
+                        } else {
+                            NavigationLink {
+                                ReleaseDetailView(releaseID: item.id, preloaded: item, viewer: viewer)
+                            } label: {
+                                RelatedReleaseRow(release: item, isCurrent: false).padding(.vertical, 12)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .font(.ax(.subheadline))
                 }
-            }
-            VStack(spacing: Theme.Spacing.row) {
-                ForEach(releases) { item in
+                if release.hasMoreRelatedReleases, let related = release.related {
                     NavigationLink {
-                        ReleaseDetailView(releaseID: item.id, preloaded: item, viewer: viewer)
+                        RelatedReleasesView(related: related, viewer: viewer, context: .release(release.id))
                     } label: {
-                        RelatedReleaseRow(release: item, isCurrent: item.id == release.id)
+                        HStack {
+                            Text("Все \(total) частей").font(.ax(.title3, .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(.leading, 28)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(item.id == release.id)
+                    .foregroundStyle(.primary)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .padding(.horizontal)
         }
     }
 
+    /// A section title with the item count in a small rounded chip.
+    private func countHeader(_ title: String, count: Int) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.ax(.title2, .bold))
+            Text("\(count)")
+                .font(.ax(.subheadline, .medium)).foregroundStyle(.secondary).monospacedDigit()
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// «Значки N»: badges earned for the release, a preview of the first few icons.
+    @ViewBuilder
+    private func badgesCard(_ release: Release) -> some View {
+        if let count = release.badgeCount, count > 0, let viewer {
+            NavigationLink {
+                ReleaseBadgesView(releaseID: release.id, viewer: viewer)
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Значки").font(.ax(.title3, .semibold))
+                        Text(count == 1 ? "1 значок" : "\(count) значков").font(.ax(.subheadline)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    ForEach((release.badgesPreview ?? []).prefix(3)) { badge in
+                        // The size of an emoji in the line, with nothing around it.
+                        CachedAsyncImage(url: AnixartURL.image(badge.imageSmallUrl ?? badge.badgeUrl), maxPixelSize: 72) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: { Color.clear }
+                        .frame(width: 22, height: 22)
+                    }
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal)
+            .padding(.top, 4)
+        }
+    }
+
     private func collectionLinks(_ release: Release) -> some View {
-        VStack(spacing: 0) {
+        // Beta 3: two rounded cards, «В коллекциях N коллекций» and «Добавить в свою коллекцию».
+        VStack(spacing: 4) {
             NavigationLink {
                 ReleaseCollectionsView(releaseID: release.id, title: release.displayTitle, viewer: viewer)
             } label: {
                 HStack {
-                    Text("Показать в коллекциях").font(.ax(.title3, .medium))
-                    if let count = release.collectionCount, count > 0 {
-                        Text("\(count)")
-                            .font(.ax(.caption, .medium))
-                            .monospacedDigit()
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("В коллекциях").font(.ax(.title3, .semibold))
+                        if let count = release.collectionCount, count > 0 {
+                            Text(Plural.collections(count)).font(.ax(.subheadline)).foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 14)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .background(Color.primary.opacity(0.08),
+                            in: UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 6,
+                                                       bottomTrailingRadius: 6, topTrailingRadius: 28, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            Divider().padding(.horizontal)
 
             Button {
                 isShowingCollectionPicker = true
             } label: {
                 HStack {
-                    Text("Добавить к себе в коллекцию").font(.ax(.title3, .medium))
+                    Text("Добавить в свою коллекцию").font(.ax(.title3, .semibold))
                     Spacer()
-                    Image(systemName: "plus").foregroundStyle(.secondary)
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 14)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 22)
+                .background(Color.primary.opacity(0.08),
+                            in: UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 28,
+                                                       bottomTrailingRadius: 28, topTrailingRadius: 6, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
         }
+        .padding(.horizontal)
     }
 
     private func carousel(_ title: String, releases: [Release]) -> some View {
@@ -617,13 +1083,100 @@ struct ReleaseDetailView: View {
                     }
                 }
                 .padding(.horizontal)
+                .limitedRowOverscroll()
             }
+        }
+    }
+
+    /// «Рекомендуем также» as Android draws it: tall posters, no score badge, the
+    /// title in bold on two lines and nothing under it.
+    private func recommendedCarousel(releases: [Release]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.row) {
+            SectionHeader(title: "Рекомендуем также")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(releases) { item in
+                        NavigationLink {
+                            ReleaseDetailView(releaseID: item.id, preloaded: item, viewer: viewer)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ReleasePoster(url: item.posterURL, width: 118, cornerRadius: 22, aspectRatio: 2.0 / 3.0)
+                                // Two lines are always reserved, so the score and type of
+                                // neighbouring cards sit at one height.
+                                Text(item.displayTitle)
+                                    .font(.ax(.subheadline, .semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2, reservesSpace: true)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(width: 118, alignment: .leading)
+                                // «★ 4,9 · Сериал», as under the cards on Android.
+                                let meta = [item.ratingText.map { "★ " + $0.replacingOccurrences(of: ".", with: ",") },
+                                            item.categoryBadgeText].compactMap { $0 }.joined(separator: " · ")
+                                if !meta.isEmpty {
+                                    Text(meta).font(.ax(.footnote)).foregroundStyle(.secondary)
+                                        .lineLimit(1).frame(width: 118, alignment: .leading)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    /// Android draws the bar buttons as rounded squares, not circles.
+    private func barButtonLabel(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: 44, height: 44)
+            .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var backButton: some View {
+        Button { dismiss() } label: { barButtonLabel("chevron.left") }
+            .accessibilityLabel("Назад")
+    }
+
+    /// Beta 3 moves the share/report menu to the top right, and «В коллекцию» to a tile.
+    @ViewBuilder private var menuButton: some View {
+        if let release = model?.release, viewer == env.session.viewerKey {
+            releaseMenu(release)
         }
     }
 
     // MARK: - Comments
 
-    private func commentsSection(_ release: Release) -> some View {
+    private func voteInlineComment(_ comment: ReleaseComment, _ vote: CommentVote,
+                                   model: ReleaseDetailViewModel) async {
+        guard comment.isDeleted != true, comment.canLike != false,
+              !inlineVotingIDs.contains(comment.id), viewer == env.session.viewerKey
+        else { return }
+        guard let account = viewer?.account else {
+            env.session.promptSignIn()
+            return
+        }
+
+        inlineVotingIDs.insert(comment.id)
+        defer { inlineVotingIDs.remove(comment.id) }
+        do {
+            try await env.session.sendConfirmedAccountRequest(
+                CommentEndpoints.vote(commentID: comment.id, vote: vote),
+                for: account
+            )
+            AppHaptics.shared.play(.voteCast)
+            await model.load()
+        } catch {
+            if !ProfileRequestFailure.isCancellation(error) {
+                inlineCommentError = Paginator<Release>.message(for: error)
+                AppHaptics.shared.play(.error)
+            }
+        }
+    }
+
+    private func commentsSection(_ release: Release, model: ReleaseDetailViewModel) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.row) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -642,8 +1195,17 @@ struct ReleaseDetailView: View {
             .padding(.horizontal)
 
             if let comments = release.comments, !comments.isEmpty {
-                ForEach(comments.prefix(3)) { comment in
-                    CommentRow(comment: comment)
+                ForEach(comments.prefix(5)) { comment in
+                    CommentRow(
+                        comment: comment,
+                        onReply: { inlineComposer.replyingTo = ProfileComment(releaseComment: comment) },
+                        onVote: { vote in
+                            Task { await voteInlineComment(comment, vote, model: model) }
+                        },
+                        onOpenReplies: { inlineThread = comment },
+                        isVoting: inlineVotingIDs.contains(comment.id),
+                        actionsEnabled: !model.isPerformingAction
+                    )
                         .padding(.horizontal)
                 }
             } else {
@@ -652,6 +1214,26 @@ struct ReleaseDetailView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
             }
+
+            // Android hides the composer entirely for an announced (unreleased) title.
+            if !release.isAnnouncement {
+                CommentComposerBar(composer: inlineComposer, showsDivider: false) {
+                    let location = ProfileCommentLocation(category: .releases, parentID: release.id)
+                    if await inlineComposer.send(at: location, parentCommentID: inlineComposer.replyingTo?.threadRootID, session: env.session) {
+                        AppHaptics.shared.play(.commentSent)
+                        await model.load()
+                    } else {
+                        AppHaptics.shared.play(.commentFailed)
+                    }
+                }
+                .onAppear { inlineComposer.captureViewer(env.session.viewerKey) }
+                // The panel closes the page: its colour carries on under the bottom bar
+                // instead of leaving a black strip. A background takes no room.
+                .background(alignment: .top) { Theme.composerBackground.padding(.bottom, -1000) }
+            }
+        }
+        .navigationDestination(item: $inlineThread) { comment in
+            CommentThreadView(comment: comment, releaseID: release.id, viewer: viewer)
         }
     }
 }
@@ -662,43 +1244,48 @@ struct ReleaseDetailView: View {
 struct VoteHistogram: View {
     let distribution: [(score: Int, count: Int)]
 
-    private var maximum: Int { max(1, distribution.map(\.count).max() ?? 1) }
+    /// Bars show each score's share of all votes, so a 4.7 release does not
+    /// draw a full «5» bar next to empty ones.
+    private var total: Int { max(1, distribution.reduce(0) { $0 + $1.count }) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 7) {
             ForEach(distribution, id: \.score) { row in
-                HStack(spacing: 8) {
-                    Text("\(row.score)")
-                        .font(.ax(.caption))
+                HStack(spacing: 12) {
+                    Text(verbatim: String(row.score))
+                        .font(.ax(.subheadline))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .frame(width: 14, alignment: .trailing)
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.12))
-                            Capsule()
-                                .fill(Color.primary.opacity(0.85))
-                                .frame(width: max(8, geometry.size.width * CGFloat(row.count) / CGFloat(maximum)))
+                            Capsule().fill(Color.primary.opacity(0.18))
+                            // The share itself, clipped by the track: a score nobody gave
+                            // draws nothing and a rare one only a sliver, as on Android.
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.88))
+                                .frame(width: geometry.size.width * CGFloat(row.count) / CGFloat(total))
                         }
+                        .clipShape(Capsule())
                     }
-                    .frame(height: 9)
+                    .frame(height: 11)
                 }
             }
         }
     }
 }
 
-/// The viewer's avatar next to five tappable stars.
+/// «Ваша оценка» and five tappable stars.
 @MainActor
 struct StarRatingRow: View {
-    let avatarURL: URL?
     let current: Int
     let onVote: (Int) -> Void
     let onRemove: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            Avatar(url: avatarURL, size: 42)
-            Spacer(minLength: 12)
+            Text("Ваша оценка").font(.ax(.body, .semibold)).lineLimit(1).fixedSize()
+            Spacer(minLength: 16)
             ForEach(1...5, id: \.self) { score in
                 Button {
                     if score == current { onRemove() } else { onVote(score) }
@@ -706,86 +1293,104 @@ struct StarRatingRow: View {
                     Image(systemName: score <= current ? "star.fill" : "star")
                         .font(.ax(fixed: 26))
                         .foregroundStyle(score <= current ? Theme.accent : .secondary)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Оценить на \(score)")
             }
         }
     }
 }
 
-/// A related release, as the Android list draws it: poster, title, year, score, category.
+/// One franchise part: poster, title, then «Сериал · 2026», or «Вы здесь · 2027» for the
+/// open release; the others carry a chevron.
 @MainActor
 struct RelatedReleaseRow: View {
     let release: Release
     var isCurrent = false
 
+    private var detail: String {
+        [isCurrent ? "Вы здесь" : release.category?.name, release.year]
+            .compactMap { value in value.flatMap { $0.isEmpty ? nil : $0 } }
+            .joined(separator: " · ")
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.row) {
-            ReleasePoster(url: release.posterURL, width: 64)
+        HStack(alignment: .center, spacing: 16) {
+            ReleasePoster(url: release.posterURL, width: 48, cornerRadius: 10, aspectRatio: 2.0 / 3.0)
             VStack(alignment: .leading, spacing: 6) {
                 Text(release.displayTitle)
-                    .font(.ax(.subheadline))
+                    .font(.ax(.body, .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                if isCurrent {
-                    Text("Вы здесь").font(.ax(.caption, .medium)).foregroundStyle(Theme.accent)
-                }
-                HStack(spacing: 8) {
-                    if let year = release.year, !year.isEmpty {
-                        Text("\(year) год")
-                            .font(.ax(.subheadline))
-                            .foregroundStyle(.secondary)
-                        Text("•").foregroundStyle(.secondary)
-                    }
-                    if let rating = release.ratingText {
-                        HStack(spacing: 3) {
-                            Text(rating).font(.ax(.subheadline)).foregroundStyle(.secondary)
-                            Image(systemName: "star.fill").font(.ax(.caption2)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                ReleaseMetadataBadges(release: release)
+                Text(detail).font(.ax(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
+            if !isCurrent {
+                Image(systemName: "chevron.right").font(.ax(.footnote, .semibold)).foregroundStyle(.secondary)
+            }
         }
         .contentShape(Rectangle())
     }
 }
 
-/// Wraps its children onto as many lines as they need.
+private struct HideTopScrollEdgeEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// Wraps its children onto as many lines as they need, each child centred on
+/// its line so items of different heights (text next to a chip) share a midline.
 struct FlowRow: Layout {
     var spacing: CGFloat = 8
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0
-        for subview in subviews {
+    private struct Line { var items: [(index: Int, size: CGSize)] = []; var height: CGFloat = 0 }
+
+    private func lines(_ subviews: Subviews, width: CGFloat) -> [Line] {
+        var result: [Line] = [Line()]
+        var x: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
             let size = subview.sizeThatFits(.unspecified)
             if x > 0, x + size.width > width {
+                result.append(Line())
                 x = 0
-                y += lineHeight + spacing
-                lineHeight = 0
             }
+            result[result.count - 1].items.append((index, size))
+            result[result.count - 1].height = max(result[result.count - 1].height, size.height)
             x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
         }
-        return CGSize(width: proposal.width ?? x, height: y + lineHeight)
+        return result
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rows = lines(subviews, width: width)
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        let natural = rows.map { $0.items.reduce(0) { $0 + $1.size.width } + spacing * CGFloat(max(0, $0.items.count - 1)) }.max() ?? 0
+        return CGSize(width: proposal.width ?? natural, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width > bounds.maxX {
-                x = bounds.minX
-                y += lineHeight + spacing
-                lineHeight = 0
+        var y = bounds.minY
+        for line in lines(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for item in line.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2),
+                                           proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
             }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
+            y += line.height + spacing
         }
     }
 }

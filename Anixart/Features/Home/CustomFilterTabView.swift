@@ -33,14 +33,14 @@ struct CustomFilterTabView: View {
                 emptyState
             }
         }
-        .sheet(isPresented: $isShowingSettings) {
+        .popupSheet(isPresented: $isShowingSettings) {
             CustomTabSettingsView(
                 current: preferences.customFilter ?? CustomTabFilter(),
                 onApply: { preferences.save(customFilter: $0) },
                 onReset: { preferences.save(customFilter: nil) }
             )
         }
-        .sheet(item: $listTarget) { release in
+        .popupSheet(item: $listTarget) { release in
             if let model = currentModel { ReleaseQuickActionsSheet(release: release, viewer: model.viewer, feed: model) }
         }
         .navigationDestination(item: $opened) { release in
@@ -57,9 +57,7 @@ struct CustomFilterTabView: View {
     private var emptyState: some View {
         VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 44))
-                .foregroundStyle(.tertiary)
+            StickerView(name: "sticker_6", size: 200)
             Text("Это ваша вкладка")
                 .font(.ax(.headline))
             Text("Настройте её под себя и укажите,\nчто хотели бы здесь видеть")
@@ -75,30 +73,27 @@ struct CustomFilterTabView: View {
     }
 
     private func list(for filter: CustomTabFilter) -> some View {
-        SectionScrollContainer {
-            List {
-                SectionStartAnchor()
-                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
-                if let model = currentModel, model.filter == filter.filterRequest {
-                    PaginatedContent(
-                        paginator: model.paginator,
-                        emptyTitle: "Ничего не найдено",
-                        emptyMessage: "К сожалению, не удалось ничего найти по заданным фильтрам"
-                    ) { release in
-                        ReleaseListRow(release: release) { listTarget = release }
-                            .onTapGesture { opened = release }
-                            // The row draws its own card, so the list must not draw a
-                            // background or a separator behind it.
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                    }
+        List {
+            if let model = currentModel, model.filter == filter.filterRequest {
+                ReleasePaginatedContent(
+                    paginator: model.paginator,
+                    emptyTitle: "Ничего не найдено",
+                    emptyMessage: "К сожалению, не удалось ничего найти по заданным фильтрам",
+                    onOpen: { opened = $0 },
+                    onActions: { listTarget = $0 }
+                ) { release in
+                    ReleaseListRow(release: release) { listTarget = release }
+                        .onTapGesture { opened = release }
+                        // The row draws its own card, so the list must not draw a
+                        // background or a separator behind it.
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                 }
             }
         }
-        .environment(\.defaultMinListRowHeight, 1)
         .listStyle(.plain)
-        .refreshable { await currentModel?.paginator.reload() }
+        .pullToRefresh { await currentModel?.paginator.reload() }
         .safeAreaInset(edge: .top) {
             Button {
                 isShowingSettings = true

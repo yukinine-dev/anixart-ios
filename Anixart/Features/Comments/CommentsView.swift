@@ -8,6 +8,7 @@ struct CommentsView: View {
 
     let releaseID: Int
     let releaseTitle: String
+    let initialReplyTo: ReleaseComment?
 
     @State private var paginator: Paginator<ReleaseComment>?
     @State private var sort = ProfileCommentSort.newest.rawValue
@@ -16,9 +17,11 @@ struct CommentsView: View {
     @State private var actionError: String?
     @State private var openThread: ReleaseComment?
 
-    init(releaseID: Int, releaseTitle: String, viewer: ProfileViewerKey? = nil) {
+    init(releaseID: Int, releaseTitle: String, viewer: ProfileViewerKey? = nil,
+         initialReplyTo: ReleaseComment? = nil) {
         self.releaseID = releaseID
         self.releaseTitle = releaseTitle
+        self.initialReplyTo = initialReplyTo
         _composer = State(initialValue: ProfileCommentDraft(viewer: viewer))
     }
 
@@ -30,6 +33,7 @@ struct CommentsView: View {
             List {
                 ProfileViewerNotice(viewer: composer.viewer)
                 if hasCurrentViewer, let paginator {
+                    sortHeader(total: paginator.totalCount)
                     PaginatedContent(
                         paginator: paginator,
                         emptyTitle: "Нет комментариев",
@@ -47,29 +51,23 @@ struct CommentsView: View {
                 }
             }
             .listStyle(.plain)
-            .refreshable { await paginator?.reload() }
+            // Android separates comments by space only.
+            .listRowSeparator(.hidden)
+            .pullToRefresh { await paginator?.reload() }
 
-            composerView
+            CommentComposerBar(composer: composer) { await send() }
         }
         .navigationTitle("Комментарии")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openThread) { comment in
             CommentThreadView(comment: comment, releaseID: releaseID, viewer: composer.viewer)
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Сортировка", selection: $sort) {
-                        ForEach(ProfileCommentSort.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                }
-            }
-        }
         .task(id: sort) {
             let viewer = composer.captureViewer(env.session.viewerKey)
             guard viewer == env.session.viewerKey else { return }
+            if composer.replyingTo == nil, let initialReplyTo {
+                composer.replyingTo = ProfileComment(releaseComment: initialReplyTo)
+            }
             let session = env.session
             let id = releaseID
             let currentSort = sort
@@ -92,11 +90,81 @@ struct CommentsView: View {
         }
     }
 
-    /// The composer, laid out as the Android one is: the field, a Спойлер toggle
-    /// and a Правила link, and a round send button on the right.
-    private var composerView: some View {
+    /// «N всего» and the sort pill above the first comment, as on Android.
+    private func sortHeader(total: Int?) -> some View {
+        HStack(spacing: 12) {
+            Text(total.map { "\(Format.count($0)) всего" } ?? " ")
+                .font(.ax(.subheadline)).foregroundStyle(.secondary).monospacedDigit()
+            Spacer(minLength: 0)
+            Menu {
+                Picker("Сортировка", selection: $sort) {
+                    ForEach(ProfileCommentSort.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                    Text(ProfileCommentSort(rawValue: sort)?.title ?? "").lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                }
+                .font(.ax(.subheadline, .medium)).foregroundStyle(Color.primary)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(Color.primary.opacity(0.09), in: Capsule())
+            }
+            .accessibilityLabel("Сортировка")
+        }
+        .listRowSeparator(.hidden)
+    }
+
+    /// The server toggles repeated `1` / `2` requests, as the Android arrows do.
+    private func vote(_ comment: ReleaseComment, _ vote: CommentVote) async {
+        guard hasCurrentViewer, !votingIDs.contains(comment.id), comment.isDeleted != true, comment.canLike != false else { return }
+        guard let account = composer.viewer?.account else {
+            env.session.promptSignIn()
+            return
+        }
+        votingIDs.insert(comment.id)
+        actionError = nil
+        let list = paginator
+        defer { votingIDs.remove(comment.id) }
+        do {
+            try await env.session.sendConfirmedAccountRequest(CommentEndpoints.vote(commentID: comment.id, vote: vote), for: account)
+            AppHaptics.shared.play(.voteCast)
+            await list?.reload()
+        } catch {
+            if hasCurrentViewer, !ProfileRequestFailure.isCancellation(error) {
+                actionError = Paginator<Release>.message(for: error)
+                AppHaptics.shared.play(.error)
+            }
+        }
+    }
+
+    private func send() async {
+        let list = paginator
+        let account = composer.viewer?.account
+        let location = ProfileCommentLocation(category: .releases, parentID: releaseID)
+        if await composer.send(at: location, parentCommentID: composer.replyingTo?.threadRootID, session: env.session) {
+            AppHaptics.shared.play(.commentSent)
+            await list?.reload()
+            if let account { await env.session.refreshProfile(for: account) }
+        } else {
+            AppHaptics.shared.play(.commentFailed)
+        }
+    }
+
+    private func clearError() { actionError = nil; composer.errorMessage = nil }
+}
+
+/// The comment field with its Спойлер / Правила chips and send button.
+@MainActor
+struct CommentComposerBar: View {
+    @Environment(AppEnvironment.self) private var env
+    @Bindable var composer: ProfileCommentDraft
+    var showsDivider = true
+    let onSend: () async -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
+            if showsDivider { Divider() }
             if let viewer = composer.viewer, viewer != env.session.viewerKey {
                 Text("Сессия изменилась. Откройте комментарии заново.")
                     .font(.ax(.subheadline)).foregroundStyle(.secondary).padding()
@@ -122,6 +190,11 @@ struct CommentsView: View {
                     .lineLimit(1...4)
                     .padding(.horizontal)
                     .disabled(composer.isSending)
+
+                if !showsDivider, let message = composer.errorMessage {
+                    // The full-screen list shows this in an alert; inline there is none.
+                    Text(message).font(.ax(.caption)).foregroundStyle(.red).padding(.horizontal)
+                }
 
                 HStack(spacing: 12) {
                     Button {
@@ -154,18 +227,9 @@ struct CommentsView: View {
                     Spacer()
 
                     Button {
-                        Task { await send() }
+                        Task { await onSend() }
                     } label: {
-                        Group {
-                            if composer.isSending {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "arrow.up").font(.ax(.headline))
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .background(Color.primary.opacity(0.12), in: Circle())
-                        .foregroundStyle(.primary)
+                        CommentSendLabel(isSending: composer.isSending)
                     }
                     .buttonStyle(.plain)
                     .disabled(composer.isSending || composer.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -180,39 +244,9 @@ struct CommentsView: View {
                     .padding(.vertical, 10)
             }
         }
-        .background(.bar)
+        .padding(.top, showsDivider ? 0 : 14)
+        .background(Theme.composerBackground)
     }
-
-    /// The server toggles repeated `1` / `2` requests, as the Android arrows do.
-    private func vote(_ comment: ReleaseComment, _ vote: CommentVote) async {
-        guard hasCurrentViewer, !votingIDs.contains(comment.id), comment.isDeleted != true, comment.canLike != false else { return }
-        guard let account = composer.viewer?.account else {
-            env.session.promptSignIn()
-            return
-        }
-        votingIDs.insert(comment.id)
-        actionError = nil
-        let list = paginator
-        defer { votingIDs.remove(comment.id) }
-        do {
-            try await env.session.sendConfirmedAccountRequest(CommentEndpoints.vote(commentID: comment.id, vote: vote), for: account)
-            await list?.reload()
-        } catch {
-            if hasCurrentViewer, !ProfileRequestFailure.isCancellation(error) { actionError = Paginator<Release>.message(for: error) }
-        }
-    }
-
-    private func send() async {
-        let list = paginator
-        let account = composer.viewer?.account
-        let location = ProfileCommentLocation(category: .releases, parentID: releaseID)
-        if await composer.send(at: location, parentCommentID: composer.replyingTo?.threadRootID, session: env.session) {
-            await list?.reload()
-            if let account { await env.session.refreshProfile(for: account) }
-        }
-    }
-
-    private func clearError() { actionError = nil; composer.errorMessage = nil }
 }
 
 /// One comment, laid out as the Android list lays it out: avatar beside the
@@ -230,19 +264,48 @@ struct CommentRow: View {
     var isVoting = false
     var actionsEnabled = true
 
+    @Environment(AppEnvironment.self) private var env
     @State private var isSpoilerRevealed = false
+    @State private var showsActions = false
+    @State private var showsVoters = false
+    @State private var report: ProfileReportPresentation?
+    @State private var openedProfileID: Int?
 
     private var motion: AppMotionPolicy { AppMotionPolicy(reduceMotion: reduceMotion, resourceSaving: resourceSaving) }
 
+    /// The author's profile, opened from the avatar or the name. A button and not a
+    /// NavigationLink: inside a List row a link draws a chevron and splits the row in two.
+    @ViewBuilder
+    private func profileLink<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
+        if let id = comment.profile?.id, id > 0 {
+            Button { openedProfileID = id } label: { label() }
+                .buttonStyle(.plain)
+        } else {
+            label()
+        }
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Avatar(url: comment.authorAvatarURL, size: 40)
+        HStack(alignment: .top, spacing: 20) {
+            profileLink { Avatar(url: comment.authorAvatarURL, size: 44) }
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    Text(comment.authorLogin).font(.ax(.subheadline, .medium))
-                    if let date = Format.relativeDate(comment.postedAt) {
-                        Text(date).font(.ax(.subheadline)).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    profileLink { Text(comment.authorLogin).font(.ax(.body, .medium)).lineLimit(1) }
+                    if comment.profile?.isVerified == true {
+                        VerifiedMark(size: 20)
+                    }
+                    if comment.profile?.isSponsor == true {
+                        Image(systemName: "crown.fill").font(.ax(.subheadline)).foregroundStyle(Theme.sponsorGold)
+                    }
+                    CommentAuthorBadge(url: comment.profile?.badgeUrl, type: comment.profile?.badgeType,
+                                       name: comment.profile?.badgeName)
+                    if let date = Format.commentDate(comment.postedAt) {
+                        Text(date).font(.ax(.subheadline)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    }
+                    if comment.isEdited == true {
+                        Image(systemName: "pencil").font(.ax(.caption)).foregroundStyle(.secondary)
+                            .accessibilityLabel("Изменён")
                     }
                     Spacer(minLength: 0)
                 }
@@ -257,25 +320,34 @@ struct CommentRow: View {
                     Text("Комментарий удалён").font(.ax(.subheadline)).foregroundStyle(.secondary)
                 } else if comment.containsSpoiler && !isSpoilerRevealed {
                     Button { revealSpoiler() } label: {
-                        Label("Содержит спойлер — нажмите, чтобы прочитать", systemImage: "eye.slash")
-                            .font(.ax(.caption))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        // Android: a dark rounded panel, two centred lines (the second one
+                        // brighter), no icon and no accent color.
+                        VStack(spacing: 4) {
+                            Text("Комментарий может содержать спойлер.")
+                                .font(.ax(.subheadline))
+                                .foregroundStyle(.secondary)
+                            Text("Нажмите, чтобы прочитать")
+                                .font(.ax(.subheadline, .medium))
+                                .foregroundStyle(.primary.opacity(0.85))
+                        }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 14)
+                        .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .onKeyPress(.return) { revealSpoiler(fromKeyboard: true); return .handled }
                     .onKeyPress(.space) { revealSpoiler(fromKeyboard: true); return .handled }
                 } else {
                     Text(comment.message ?? "")
-                        .font(.ax(.subheadline))
+                        .font(.ax(.body))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if let episode = comment.postedAtEpisode, episode > 0 {
-                    Text("На момент выхода \(episode) серии")
+                if let episode = comment.episodeAtPosting, episode >= 0 {
+                    Text(episode == 0 ? "На момент анонса" : "На момент выхода \(episode) серии")
                         .font(.ax(.caption))
                         .foregroundStyle(.secondary)
                 }
@@ -303,11 +375,51 @@ struct CommentRow: View {
                             .foregroundStyle(.primary)
                     }
                     .buttonStyle(.plain)
+                    .frame(height: 28)
+                    .padding(.top, 14)
                     .disabled(onOpenReplies == nil)
                 }
             }
         }
         .padding(.vertical, 8)
+        // A tap on the empty part of a comment opens its menu, as on Android: who rated
+        // it, copy the text, report it. Buttons and links inside the row still win.
+        .contentShape(Rectangle())
+        .onTapGesture { if comment.isDeleted != true { showsActions = true } }
+        .confirmationDialog("Комментарий", isPresented: $showsActions, titleVisibility: .hidden) {
+            Button("Оценили") { showsVoters = true }
+            Button("Скопировать") { UIPasteboard.general.string = comment.message ?? "" }
+            Button("Пожаловаться") {
+                guard let account = env.session.accountKey else { env.session.promptSignIn(); return }
+                report = ProfileReportPresentation(kind: .comment(.releases), entityID: comment.id,
+                                                   title: comment.authorLogin, account: account)
+            }
+            Button("Отмена", role: .cancel) { }
+        }
+        .popupSheet(isPresented: $showsVoters) {
+            NavigationStack { ProfileVotersView(source: .comment(comment.id, .releases), viewer: env.session.viewerKey) }
+        }
+        .popupSheet(item: $report) { ProfileReportView(target: $0) }
+        .navigationDestination(item: $openedProfileID) { id in
+            ProfileView(profileID: id, viewer: env.session.viewerKey)
+        }
+        // A thread line leaves the avatar and curves into «Показать N ответов».
+        .background(alignment: .topLeading) {
+            if (comment.replyCount ?? 0) > 0 {
+                GeometryReader { geometry in
+                    Path { path in
+                        let radius: CGFloat = 14
+                        let endY = geometry.size.height - 8 - 14
+                        path.move(to: CGPoint(x: 22, y: 8 + 44 + 4))
+                        path.addLine(to: CGPoint(x: 22, y: endY - radius))
+                        path.addQuadCurve(to: CGPoint(x: 22 + radius, y: endY), control: CGPoint(x: 22, y: endY))
+                        path.addLine(to: CGPoint(x: 54, y: endY))
+                    }
+                    .stroke(Color.primary.opacity(0.2), lineWidth: 2)
+                }
+                .accessibilityHidden(true)
+            }
+        }
     }
 
     private func revealSpoiler(fromKeyboard: Bool = false) {
@@ -348,6 +460,23 @@ struct CommentRow: View {
         if CommentVote.positive.isSelected(currentVote: comment.vote) { return Theme.listColor(.watching) }
         if CommentVote.negative.isSelected(currentVote: comment.vote) { return Theme.newBadge }
         return (comment.voteCount ?? 0) > 0 ? Theme.listColor(.watching) : .secondary
+    }
+}
+
+/// The send button of both comment fields: a pale circle with a black arrow.
+struct CommentSendLabel: View {
+    let isSending: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Group {
+            if isSending { ProgressView().tint(.black) }
+            else { Image(systemName: "arrow.up").font(.ax(.headline)) }
+        }
+        .foregroundStyle(.black)
+        .frame(width: 44, height: 44)
+        .background(Color(white: 0.86), in: Circle())
+        .opacity(isEnabled || isSending ? 1 : 0.5)
     }
 }
 

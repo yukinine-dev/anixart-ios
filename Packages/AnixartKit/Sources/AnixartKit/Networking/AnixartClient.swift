@@ -60,6 +60,14 @@ public actor AnixartClient {
 
     public var currentConfiguration: Configuration { configuration }
 
+    /// «Альтернативное соединение»: the viewer asks for the `mirror-` hosts whatever the
+    /// server says. Read for every request, so the switch works at once.
+    public static let alternativeConnectionKey = "network.alternativeConnection"
+
+    public static var prefersAlternativeConnection: Bool {
+        UserDefaults.standard.bool(forKey: alternativeConnectionKey)
+    }
+
     /// Adopts the hosts the server advertises through `config/urls`.
     public func apply(_ urls: ConfigUrlsResponse) {
         // An expired launch operation can reach this actor after its caller's
@@ -92,6 +100,45 @@ public actor AnixartClient {
         let request = try await urlRequest(for: endpoint)
         try Task.checkCancellation()
 
+        let started = Date()
+        var facts = ""
+        let summary = Self.diagnosticSummary(of: request, body: endpoint.body)
+        do {
+            let result = try await exchange(endpoint, request, facts: &facts)
+            Self.trace(summary, outcome: "ok", facts: facts, started: started)
+            return result
+        } catch {
+            let outcome = error is CancellationError ? "cancelled" : "failed: \(String(describing: error).prefix(700))"
+            Self.trace(summary, outcome: outcome, facts: facts, started: started)
+            throw error
+        }
+    }
+
+    /// A request as the diagnostic log shows it. The log itself cuts out the token; a
+    /// typed login is only described, never repeated.
+    private static func diagnosticSummary<Response: Decodable & Sendable>(of request: URLRequest, body: Endpoint<Response>.Body?) -> String {
+        var text = "\(request.httpMethod ?? "?") \(request.url?.absoluteString ?? "?")"
+        let version = request.value(forHTTPHeaderField: "API-Version") ?? "none"
+        let agent = request.value(forHTTPHeaderField: "User-Agent") ?? "system"
+        text += " (API-Version \(version), User-Agent \(agent))"
+        if let body, case .form(let fields) = body {
+            text += " form fields: \(fields.keys.sorted().joined(separator: " "))"
+            for name in ["login", "email"] {
+                guard let value = fields[name] else { continue }
+                text += "; typed \(name) \(DiagnosticRedactor.describeIdentifier(value))"
+            }
+        }
+        return text
+    }
+
+    private static func trace(_ summary: String, outcome: String, facts: String, started: Date) {
+        let milliseconds = Int(Date().timeIntervalSince(started) * 1_000)
+        DiagnosticLog.shared.add(.network, "\(summary) → \(outcome)\(facts), \(milliseconds) ms")
+    }
+
+    private func exchange<Response: Decodable & Sendable>(
+        _ endpoint: Endpoint<Response>, _ request: URLRequest, facts: inout String
+    ) async throws -> Response {
         let data: Data
         let response: URLResponse
         do {
@@ -103,6 +150,7 @@ public actor AnixartClient {
             Self.log.error("transport failure for \(endpoint.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
             throw AnixartError.wrapping(transportError: error)
         }
+        facts = ", HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(data.count) bytes"
 
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             Self.log.error("HTTP \(http.statusCode, privacy: .public) for \(endpoint.path, privacy: .public)")
@@ -119,7 +167,7 @@ public actor AnixartClient {
 
         let decoded: Response
         do {
-            decoded = try decoder.decode(Response.self, from: data)
+            decoded = try decoder.decode(Response.self, from: ObjectReferences.resolved(data))
         } catch {
             // The single most likely failure in this port: a JSON key that does not
             // match what the server actually sends. Worth the log line.
@@ -164,7 +212,7 @@ public actor AnixartClient {
         }
 
         var base = configuration.baseURL
-        if configuration.useMirrorHosts {
+        if configuration.useMirrorHosts || Self.prefersAlternativeConnection {
             base = AnixartURL.mirrored(base)
         }
 
@@ -195,7 +243,19 @@ public actor AnixartClient {
 
         var request = URLRequest(url: url)
         request.httpMethod = endpoint.method.rawValue
-        request.setValue(configuration.apiVersion, forHTTPHeaderField: "API-Version")
+        // A cached answer would make pull-to-refresh show yesterday's data.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Two switches for finding out why the server refuses writes (comments, votes)
+        // from this client; both are off unless the viewer turns them on in
+        // Настройки → Диагностика → Совместимость запросов.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "diagnostics.omitAPIVersion") {
+            request.setValue(configuration.apiVersion, forHTTPHeaderField: "API-Version")
+        }
+        if defaults.bool(forKey: "diagnostics.androidUserAgent") {
+            // What the Android app's HTTP library announces itself as.
+            request.setValue("okhttp/5.1.0", forHTTPHeaderField: "User-Agent")
+        }
         for (field, value) in endpoint.headers {
             request.setValue(value, forHTTPHeaderField: field)
         }

@@ -45,12 +45,30 @@ struct VideoEnhanceFilter {
         /// same question and the user should be able to put the two side by side
         /// on one episode.
         case neural = 3
+        /// The same with the larger networks. The raw values are stored, so they
+        /// only ever grow.
+        case neuralMedium = 4
+        case neuralLarge = 5
 
         var id: Int { rawValue }
 
+        /// The sharpener's three amounts, and the Anime4K presets.
+        static let sharpeners: [Strength] = [.light, .medium, .strong]
+        static let presets: [Strength] = [.neural, .neuralMedium, .neuralLarge]
+
+        /// Which network this is, or nil for the hand-written sharpener.
+        var model: Anime4KModel? {
+            switch self {
+            case .light, .medium, .strong: return nil
+            case .neural: return .small
+            case .neuralMedium: return .medium
+            case .neuralLarge: return .large
+            }
+        }
+
         /// Offered only when its kernels actually loaded.
         static var available: [Strength] {
-            allCases.filter { $0 != .neural || Anime4KFilter.isAvailable }
+            allCases.filter { strength in strength.model.map(Anime4KFilter.isAvailable) ?? true }
         }
 
         var title: String {
@@ -58,18 +76,20 @@ struct VideoEnhanceFilter {
             case .light: return "Слабо"
             case .medium: return "Средне"
             case .strong: return "Сильно"
-            case .neural: return "Anime4K"
+            case .neural: return "Лёгкий (S)"
+            case .neuralMedium: return "Средний (M)"
+            case .neuralLarge: return "Максимум (L)"
             }
         }
 
-        var usesNeuralChain: Bool { self == .neural }
+        var usesNeuralChain: Bool { model != nil }
 
         var scale: Float {
             switch self {
             case .light: return 0.55
             case .medium: return 1.0
             case .strong: return 1.6
-            case .neural: return 1.0
+            case .neural, .neuralMedium, .neuralLarge: return 1.0
             }
         }
     }
@@ -103,11 +123,11 @@ struct VideoEnhanceFilter {
     /// Debanding runs in the first pass only: once is enough to flatten a
     /// terrace, and doing it twice would start eating real shading.
     static func apply(to image: CIImage, strength: Strength = .medium) -> CIImage {
-        if strength.usesNeuralChain {
+        if let model = strength.model {
             // No fallback dressed up as success: if the chain cannot run, the
             // frame goes through untouched and the picture is simply the
             // decoder's, which is honest and visible.
-            return Anime4KFilter.restore(image) ?? image
+            return Anime4KFilter.restore(image, model: model) ?? image
         }
         let step = strength.scale * 0.6
         let first = run(image, scale: step, deband: 1.0)

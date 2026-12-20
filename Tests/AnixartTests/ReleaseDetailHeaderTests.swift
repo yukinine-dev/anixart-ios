@@ -7,7 +7,8 @@ import AnixartKit
 final class ReleaseDetailHeaderTests: XCTestCase {
     @MainActor
     func testDetailRestoresTheLargePosterNotAListThumbnail() {
-        XCTAssertEqual(ReleaseDetailHeader.posterHeight, 340)
+        // A large poster as on the Android page, not a list thumbnail.
+        XCTAssertEqual(ReleaseDetailHeader.posterHeight, 336)
         XCTAssertGreaterThan(ReleaseDetailHeader.backdropHeight, ReleaseDetailHeader.posterHeight)
     }
 
@@ -30,7 +31,9 @@ final class ReleaseDetailHeaderTests: XCTestCase {
                     .fixedSize(horizontal: false, vertical: true))
                 let measured = host.sizeThatFits(in: CGSize(width: width, height: 10_000))
                 XCTAssertLessThanOrEqual(measured.width, width + 0.5)
-                XCTAssertGreaterThan(measured.height, ReleaseDetailHeader.backdropHeight)
+                // The block is lifted by `topLift`, so it measures that much shorter than
+                // backdrop + title.
+                XCTAssertGreaterThan(measured.height, ReleaseDetailHeader.backdropHeight - ReleaseDetailHeader.topLift)
                 XCTAssertTrue(measured.height.isFinite)
             }
         }
@@ -46,6 +49,9 @@ final class ReleaseDetailHeaderTests: XCTestCase {
         let links = text.runs.compactMap { $0.link }
         XCTAssertEqual(links, entries.map(\.url))
         XCTAssertEqual(text.runs.filter { $0.underlineStyle == .single }.count, 3)
+        // A line that opens with the author is a sentence start: «Автор …», not «автор …».
+        let authorOnly = try profileTestDecode(Release.self, #"{"id":73,"author":"Author"}"#)
+        XCTAssertEqual(String(ReleaseCredit.text(for: ReleaseCredit.entries(for: authorOnly)).characters), "Автор Author")
         let empty = try profileTestDecode(Release.self, #"{"id":72,"studio":"  ","author":"\n"}"#)
         XCTAssertTrue(ReleaseCredit.entries(for: empty).isEmpty)
     }
