@@ -13,7 +13,7 @@ struct HomeBulletinsView: View {
     @State private var loadedViewer: ProfileViewerKey?
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 12) {
             if loadedViewer == env.session.viewerKey {
                 ForEach(bulletins.filter { !dismissed.contains($0.id) }) { bulletin in
                     VStack(alignment: .leading, spacing: 10) {
@@ -39,6 +39,8 @@ struct HomeBulletinsView: View {
                 }
             }
         }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
         .alert("Информация", isPresented: Binding(get: { information != nil }, set: { if !$0 { information = nil } })) {
             Button("Закрыть", role: .cancel) { information = nil }
         } message: { Text(information ?? "") }
